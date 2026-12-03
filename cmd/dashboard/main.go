@@ -83,7 +83,11 @@ func main() {
 		log.Fatalf("opening log file: %v", err)
 	}
 	defer logFile.Close()
-	log.SetOutput(io.MultiWriter(os.Stderr, logFile))
+	if info, statErr := os.Stderr.Stat(); statErr == nil && info.Mode()&os.ModeCharDevice != 0 {
+		log.SetOutput(io.MultiWriter(os.Stderr, logFile))
+	} else {
+		log.SetOutput(logFile)
+	}
 	worker.SetActivityLog(logFile)
 
 	st, err := store.Open(*dbPath)
@@ -231,6 +235,11 @@ func main() {
 		}
 	}
 
+	afterBars = guardSymbol("demand zone and stock RSI alerts", afterBars)
+	afterBonds = guardSymbol("bond alerts", afterBonds)
+	afterInsider = guardSymbol("insider alerts", afterInsider)
+	afterPerps = guardValue("perps alerts", afterPerps)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -254,20 +263,22 @@ func main() {
 			Pacing:   300 * time.Millisecond,
 			OnUpdate: afterPerps,
 		})
-		go perpsWatcher.Run(ctx)
+		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
 	}
 
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		worker.Run(ctx, trackedSymbols, worker.Config{
-			Store:        st,
-			Peers:        defaultPeers,
-			FetchRange:   *fetchRange,
-			Pacing:       *fetchPacing,
-			AfterBars:    afterBars,
-			AfterBonds:   afterBonds,
-			AfterInsider: afterInsider,
+		supervise(ctx, "worker", func() {
+			worker.Run(ctx, trackedSymbols, worker.Config{
+				Store:        st,
+				Peers:        defaultPeers,
+				FetchRange:   *fetchRange,
+				Pacing:       *fetchPacing,
+				AfterBars:    afterBars,
+				AfterBonds:   afterBonds,
+				AfterInsider: afterInsider,
+			})
 		})
 	}()
 
