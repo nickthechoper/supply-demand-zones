@@ -57,8 +57,13 @@ type backtestCache struct {
 }
 
 type backtestCacheEntry struct {
-	at   time.Time
-	resp backtestResponse
+	at       time.Time
+	params   rsi.Params
+	err      string
+	assets   int
+	from, to time.Time
+	titles   map[string]string
+	trades   []backtest.Trade
 }
 
 type backtestInput struct {
@@ -213,22 +218,7 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 	fee := queryFloat(r, "fee", 0, 0, 5)
 	stake := queryFloat(r, "stake", 100, 1, 1e9)
 
-	key := fmt.Sprintf("%s|%s|%t|%d|%g|%g", market, signal, single, hold, fee, stake)
-	s.backtests.mu.Lock()
-	defer s.backtests.mu.Unlock()
-	if e, ok := s.backtests.entries[key]; ok && time.Since(e.at) < backtestCacheTTL {
-		writeJSON(w, "/api/backtest", e.resp)
-		return
-	}
-
-	var inputs []backtestInput
-	var p rsi.Params
-	var errMsg string
-	if market == "stocks" {
-		inputs, p, errMsg = s.stocksBacktestInputs(signal == "insider" || signal == "all")
-	} else {
-		inputs, p, errMsg = s.perpsBacktestInputs()
-	}
+	run := s.backtestRun(market, signal, single, hold)
 	resp := backtestResponse{
 		Market:    market,
 		Signal:    signal,
@@ -238,43 +228,35 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 		HoldLabel: holdLabel(market, hold),
 		FeePct:    fee,
 		Stake:     stake,
-		Params:    p,
-		Error:     errMsg,
+		Params:    run.params,
+		Error:     run.err,
 		PerAsset:  []backtestAssetDTO{},
 		Trades:    []backtest.Trade{},
 	}
-	if errMsg != "" {
+	if run.err != "" {
 		writeJSON(w, "/api/backtest", resp)
 		return
 	}
+	resp.RunAt, resp.From, resp.To, resp.Assets = unixPtr(run.at), unixPtr(run.from), unixPtr(run.to), run.assets
 
-	var all []backtest.Trade
-	var from, to time.Time
-	for _, in := range inputs {
-		if len(in.bars) == 0 {
-			continue
-		}
-		resp.Assets++
-		if from.IsZero() || in.bars[0].Time.Before(from) {
-			from = in.bars[0].Time
-		}
-		if last := in.bars[len(in.bars)-1].Time; last.After(to) {
-			to = last
-		}
-		trades := backtest.Run(in.name, "rsi", in.bars, s.entries(market, signal, in, p), hold, fee, single)
-		if len(trades) == 0 {
-			continue
-		}
-		sum := backtest.Summarize(trades, stake)
-		resp.PerAsset = append(resp.PerAsset, backtestAssetDTO{Name: in.name, Title: in.title, Stats: sum.All, Open: sum.OpenTrades})
-		all = append(all, trades...)
-	}
-	resp.From, resp.To = unixPtr(from), unixPtr(to)
-	resp.Summary = backtest.Summarize(all, stake)
+	all := make([]backtest.Trade, len(run.trades))
+	byAsset := map[string][]backtest.Trade{}
 	groups := map[string][]backtest.Trade{}
-	for _, t := range all {
+	var order []string
+	for i, t := range run.trades {
+		t.ReturnPct -= 2 * fee
+		all[i] = t
+		if _, seen := byAsset[t.Asset]; !seen {
+			order = append(order, t.Asset)
+		}
+		byAsset[t.Asset] = append(byAsset[t.Asset], t)
 		groups[t.Signal] = append(groups[t.Signal], t)
 	}
+	for _, name := range order {
+		sum := backtest.Summarize(byAsset[name], stake)
+		resp.PerAsset = append(resp.PerAsset, backtestAssetDTO{Name: name, Title: run.titles[name], Stats: sum.All, Open: sum.OpenTrades})
+	}
+	resp.Summary = backtest.Summarize(all, stake)
 	for sig, ts := range groups {
 		resp.BySignal[sig] = backtest.Summarize(ts, stake).All
 	}
@@ -284,12 +266,49 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 		all, resp.Truncated = all[:backtestMaxTrades], true
 	}
 	resp.Trades = all
+	writeJSON(w, "/api/backtest", resp)
+}
 
+func (s *Server) backtestRun(market, signal string, single bool, hold int) backtestCacheEntry {
+	key := fmt.Sprintf("%s|%s|%t|%d", market, signal, single, hold)
+	s.backtests.mu.Lock()
+	defer s.backtests.mu.Unlock()
+	if e, ok := s.backtests.entries[key]; ok && time.Since(e.at) < backtestCacheTTL {
+		return e
+	}
+
+	var inputs []backtestInput
+	var run backtestCacheEntry
+	if market == "stocks" {
+		inputs, run.params, run.err = s.stocksBacktestInputs(signal == "insider" || signal == "all")
+	} else {
+		inputs, run.params, run.err = s.perpsBacktestInputs()
+	}
+	if run.err != "" {
+		return run
+	}
+	run.titles = map[string]string{}
+	for _, in := range inputs {
+		if len(in.bars) == 0 {
+			continue
+		}
+		run.assets++
+		if run.from.IsZero() || in.bars[0].Time.Before(run.from) {
+			run.from = in.bars[0].Time
+		}
+		if last := in.bars[len(in.bars)-1].Time; last.After(run.to) {
+			run.to = last
+		}
+		trades := backtest.Run(in.name, "rsi", in.bars, s.entries(market, signal, in, run.params), hold, 0, single)
+		if len(trades) > 0 && in.title != "" {
+			run.titles[in.name] = in.title
+		}
+		run.trades = append(run.trades, trades...)
+	}
+	run.at = time.Now()
 	if s.backtests.entries == nil {
 		s.backtests.entries = map[string]backtestCacheEntry{}
 	}
-	now := time.Now()
-	resp.RunAt = unixPtr(now)
-	s.backtests.entries[key] = backtestCacheEntry{at: now, resp: resp}
-	writeJSON(w, "/api/backtest", resp)
+	s.backtests.entries[key] = run
+	return run
 }
