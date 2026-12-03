@@ -88,6 +88,24 @@
   .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--supply); }
   .tabs .count { font-weight: 400; color: var(--faint); margin-left: 4px; }
   .funding-col.off { display: none; }
+  .bt-controls { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); align-items: end; margin-bottom: var(--space-3); }
+  .bt-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .bt-controls select, .bt-controls input { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; color: var(--text); font: inherit; font-size: 13px; min-width: 120px; }
+  .bt-note { font-size: 12px; margin-bottom: var(--space-4); max-width: 900px; }
+  .bt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+  .bt-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
+  .bt-card h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .bt-card .big { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bt-card dl { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 8px 0 0; font-size: 12px; }
+  .bt-card dt { color: var(--muted); }
+  .bt-card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .pane-title { padding: var(--space-2) var(--space-3); font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+  .bt-equity { margin-bottom: var(--space-4); }
+  #bt-equity-chart { height: 260px; }
+  .bt-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
+  @media (max-width: 900px) { .bt-grid { grid-template-columns: 1fr; } }
+  .bt-scroll { max-height: 520px; overflow: auto; }
+  .bt-scroll thead th { position: sticky; top: 0; background: var(--panel); }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); cursor: pointer; }
   .card:hover { border-color: var(--supply); }
@@ -169,8 +187,10 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="perps" aria-selected="true">Polymarket perps · 4h<span class="count" id="count-perps"></span></button>
       <button type="button" role="tab" data-tab="stocks" aria-selected="false">Your stocks · daily<span class="count" id="count-stocks"></span></button>
+      <button type="button" role="tab" id="backtest-tab" aria-selected="false">Backtest</button>
     </div>
 
+    <div id="signals-view">
     <div class="cards" id="cards"></div>
 
     <div class="panel">
@@ -195,7 +215,49 @@
       <div class="empty hidden" id="empty">No assets match.</div>
       <div class="foot" id="foot"></div>
     </div>
+    </div>
+
+    <div id="backtest-view" class="hidden">
+      <div class="bt-controls">
+        <label>Market
+          <select id="bt-market">
+            <option value="perps">Polymarket perps · 4h alerts</option>
+            <option value="stocks">Your stocks · daily signals</option>
+          </select>
+        </label>
+        <label>Hold each signal for <select id="bt-hold"></select></label>
+        <label>Stake per trade ($) <input id="bt-stake" type="number" min="1" step="10" value="100" /></label>
+        <label>Fee per side (%) <input id="bt-fee" type="number" min="0" max="5" step="0.01" value="0" /></label>
+      </div>
+      <div class="bt-note muted" id="bt-note"></div>
+      <div class="bt-stats" id="bt-stats"></div>
+      <div class="panel bt-equity">
+        <div class="pane-title">Cumulative P&amp;L ($), by exit time</div>
+        <div id="bt-equity-chart"></div>
+      </div>
+      <div class="bt-grid">
+        <div class="panel">
+          <div class="pane-title">By asset</div>
+          <div class="bt-scroll">
+            <table>
+              <thead><tr><th>Asset</th><th class="num">Trades</th><th class="num">Win %</th><th class="num">Avg %</th><th class="num">P&amp;L $</th></tr></thead>
+              <tbody id="bt-assets"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="pane-title" id="bt-trades-title">Trades</div>
+          <div class="bt-scroll">
+            <table>
+              <thead><tr><th>Entry</th><th>Asset</th><th>Side</th><th class="num">Entry</th><th class="num">Exit</th><th class="num">Return</th><th class="num">P&amp;L $</th></tr></thead>
+              <tbody id="bt-trades"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
   <script src="perps.js"></script>
+  <script src="backtest.js"></script>
 </body>
 </html>

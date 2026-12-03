@@ -86,3 +86,15 @@ func TestEvaluateSides(t *testing.T) {
 		t.Errorf("short history: got %s", s.Side)
 	}
 }
+
+func TestAtMatchesEvaluateOnPrefix(t *testing.T) {
+	p := DefaultParams()
+	closes := series(100, append(append(wiggle(40), repeat(-0.03, 12)...), 0.04, 0.03, 0.01, -0.02)...)
+	r := Compute(closes, p.Period)
+	ma := SMA(r, p.MAPeriod)
+	for i := range closes {
+		if got, want := At(closes, r, ma, i, p), Evaluate(closes[:i+1], p); got.Side != want.Side || got.Reason != want.Reason {
+			t.Fatalf("bar %d: At %s (%s), Evaluate %s (%s)", i, got.Side, got.Reason, want.Side, want.Reason)
+		}
+	}
+}
