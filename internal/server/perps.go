@@ -11,13 +11,13 @@ import (
 	"supplydemand/internal/alert"
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
+	"supplydemand/internal/setups"
 	"supplydemand/internal/yahoo"
 )
 
 const (
-	stockRSIBars      = 300
-	stockSessionAfter = 7 * time.Hour
-	stockRSICacheTTL  = 2 * time.Minute
+	stockRSIBars     = 300
+	stockRSICacheTTL = 2 * time.Minute
 )
 
 var (
@@ -58,6 +58,7 @@ type perpAssetDTO struct {
 	LastClosed  *int64         `json:"lastClosed"`
 	Closed      perpSignalDTO  `json:"closed"`
 	Live        perpSignalDTO  `json:"live"`
+	Setups      []string       `json:"setups,omitempty"`
 	History     []perpPointDTO `json:"history,omitempty"`
 	Error       string         `json:"error,omitempty"`
 }
@@ -198,24 +199,13 @@ func (s *Server) perpNames() map[string]bool {
 	return names
 }
 
-func StockSignal(bars []yahoo.Bar, p rsi.Params, now time.Time) (rsi.Series, int) {
-	closes := make([]float64, len(bars))
-	for i, b := range bars {
-		closes[i] = b.Close
-	}
-	closedCount := len(bars)
-	if closedCount > 0 && now.Before(bars[closedCount-1].Time.Add(stockSessionAfter)) {
-		closedCount--
-	}
-	return rsi.EvaluateSeries(closes, closedCount, p), closedCount
-}
-
 func (s *Server) stockAsset(symbol, name string, now time.Time, full bool) (perpAssetDTO, error) {
-	bars, err := s.store.LatestBars(symbol, stockRSIBars)
+	all, err := s.store.LatestBars(symbol, max(stockRSIBars, s.config.Lookback))
 	if err != nil {
 		return perpAssetDTO{}, err
 	}
-	series, closedCount := StockSignal(bars, s.config.StockRSI, now)
+	bars := all[max(len(all)-stockRSIBars, 0):]
+	series, closedCount := setups.StockSignal(bars, s.config.StockRSI, now)
 	dto := perpAssetDTO{
 		Name:     symbol,
 		Title:    name,
@@ -230,6 +220,7 @@ func (s *Server) stockAsset(symbol, name string, now time.Time, full bool) (perp
 	if closedCount > 0 {
 		dto.LastClosed = unixPtr(bars[closedCount-1].Time)
 	}
+	dto.Setups = s.stockSetups(symbol, all, now)
 	if full {
 		points := make([]ohlc, len(bars))
 		for i, b := range bars {
@@ -238,6 +229,24 @@ func (s *Server) stockAsset(symbol, name string, now time.Time, full bool) (perp
 		dto.History = historyPoints(points, series.RSI, series.RSIMA, 0)
 	}
 	return dto, nil
+}
+
+func (s *Server) stockSetups(symbol string, bars []yahoo.Bar, now time.Time) []string {
+	var out []string
+	if len(bars) > 0 {
+		z := s.zonesFromBars(bars)
+		last := bars[len(bars)-1].Close
+		if z.DemandReached && last >= z.DemandBtm && last <= z.DemandBtm+(z.DemandTop-z.DemandBtm)*s.config.DeepDemand {
+			out = append(out, "deep-demand")
+		}
+	}
+	trades, _, ok, err := s.store.InsiderTrades(symbol)
+	if err != nil {
+		log.Printf("stocks rsi: loading insider trades for %s: %v", symbol, err)
+	} else if ok && setups.ClusterOn(setups.Buys(trades), now).Active() {
+		out = append(out, "insider-cluster")
+	}
+	return out
 }
 
 func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {

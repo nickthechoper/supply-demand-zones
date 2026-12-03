@@ -713,3 +713,15 @@ func (s *Store) SetPerpAlertSide(symbol, side string) error {
 	`, symbol, side, time.Now().Unix())
 	return err
 }
+
+func (s *Store) PerpAlert(symbol string) (side string, sentAt time.Time, err error) {
+	var ts int64
+	err = s.db.QueryRow(`SELECT side, sent_at FROM perp_alerts WHERE symbol = ?`, symbol).Scan(&side, &ts)
+	if err == sql.ErrNoRows {
+		return "", time.Time{}, nil
+	}
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return side, time.Unix(ts, 0), nil
+}

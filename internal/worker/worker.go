@@ -69,12 +69,13 @@ func retryDelay(failures int) time.Duration {
 }
 
 type Config struct {
-	Store      *store.Store
-	Peers      map[string][]string
-	FetchRange string
-	Pacing     time.Duration
-	AfterBars  func(symbol string)
-	AfterBonds func(symbol string)
+	Store        *store.Store
+	Peers        map[string][]string
+	FetchRange   string
+	Pacing       time.Duration
+	AfterBars    func(symbol string)
+	AfterBonds   func(symbol string)
+	AfterInsider func(symbol string)
 }
 
 func BackfillNames(st *store.Store, symbols []string) {
@@ -312,6 +313,9 @@ func refreshInsiderTrades(cfg Config, symbol string) outcome {
 		return failed
 	}
 	activity.Printf("worker: stored %d insider trades for %s", len(trades), symbol)
+	if cfg.AfterInsider != nil {
+		cfg.AfterInsider(symbol)
+	}
 	return fetched
 }
 

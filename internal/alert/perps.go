@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"strings"
+	"time"
 
 	"supplydemand/internal/mail"
 	"supplydemand/internal/perps"
@@ -20,7 +21,10 @@ type PerpsConfig struct {
 	CC           []string
 	BCC          []string
 	Watch        bool
+	Shorts       bool
+	Hold         time.Duration
 	DashboardURL string
+	Now          func() time.Time
 }
 
 type PerpsChecker struct {
@@ -28,15 +32,22 @@ type PerpsChecker struct {
 }
 
 func NewPerps(cfg PerpsConfig) *PerpsChecker {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	return &PerpsChecker{cfg: cfg}
 }
 
 func (c *PerpsChecker) alerts(side rsi.Side) bool {
 	switch side {
-	case rsi.Long, rsi.Short:
+	case rsi.Long:
 		return true
-	case rsi.WatchLong, rsi.WatchShort:
+	case rsi.Short:
+		return c.cfg.Shorts
+	case rsi.WatchLong:
 		return c.cfg.Watch
+	case rsi.WatchShort:
+		return c.cfg.Watch && c.cfg.Shorts
 	}
 	return false
 }
@@ -62,7 +73,7 @@ func (c *PerpsChecker) Check(snap perps.Snapshot) {
 		if side == prev {
 			continue
 		}
-		if c.alerts(a.Closed.Side) {
+		if c.alerts(a.Closed.Side) && !c.holding(a.Name()) {
 			hits = append(hits, perpHit{asset: a, key: key})
 			continue
 		}
@@ -81,8 +92,27 @@ func (c *PerpsChecker) Check(snap perps.Snapshot) {
 		if err := c.cfg.Store.SetPerpAlertSide(h.key, string(h.asset.Closed.Side)); err != nil {
 			log.Printf("alert: emailed %s but could not record it, it may be sent again: %v", h.asset.Name(), err)
 		}
+		if err := c.cfg.Store.SetPerpAlertSide(emailKey(h.asset.Name()), string(h.asset.Closed.Side)); err != nil {
+			log.Printf("alert: recording email time for %s: %v", h.asset.Name(), err)
+		}
 	}
 	log.Printf("alert: emailed perps alert for %d assets", len(hits))
+}
+
+func emailKey(name string) string {
+	return "perp-email:" + name
+}
+
+func (c *PerpsChecker) holding(name string) bool {
+	if c.cfg.Hold <= 0 {
+		return false
+	}
+	_, sentAt, err := c.cfg.Store.PerpAlert(emailKey(name))
+	if err != nil {
+		log.Printf("alert: reading last perps email for %s: %v", name, err)
+		return false
+	}
+	return !sentAt.IsZero() && c.cfg.Now().Sub(sentAt) < c.cfg.Hold
 }
 
 func SideLabel(s rsi.Side) string {
@@ -140,7 +170,11 @@ func (c *PerpsChecker) send(hits []perpHit) error {
 			html.EscapeString(a.Name()), color, html.EscapeString(SideLabel(s.Side)), a.Price, s.RSI, s.RSIMA, s.Diff, pct(s.Moves[0]), pct(s.Moves[1]), pct(s.Moves[2]), html.EscapeString(s.Reason))
 	}
 	page.WriteString("</table>")
-	footer := "Signals use closed 4h candles from Polymarket perps. Research tool, not financial advice."
+	footer := "Signals use closed 4h candles from Polymarket perps."
+	if c.cfg.Hold > 0 {
+		footer += fmt.Sprintf(" Backtests favoured holding about %s; no new alert for the same perp within that time.", strings.TrimSuffix(c.cfg.Hold.String(), "0m0s"))
+	}
+	footer += " Research tool, not financial advice."
 	if c.cfg.DashboardURL != "" {
 		footer += " Dashboard: " + c.cfg.DashboardURL
 	}

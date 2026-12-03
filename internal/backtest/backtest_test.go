@@ -88,3 +88,15 @@ func TestSummarize(t *testing.T) {
 		t.Fatalf("equity %+v", s.Equity)
 	}
 }
+
+func TestRunOneAtATimeSkipsEntriesWhileATradeIsOpen(t *testing.T) {
+	bars := barsFrom(0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01)
+	entries := []Entry{{I: 1, Side: rsi.Long}, {I: 2, Side: rsi.Long}, {I: 4, Side: rsi.Long}, {I: 5, Side: rsi.Long}}
+	if got := Run("X", "rsi", bars, entries, 3, 0, false); len(got) != 4 {
+		t.Fatalf("overlapping run: %d trades", len(got))
+	}
+	got := Run("X", "rsi", bars, entries, 3, 0, true)
+	if len(got) != 2 || !got[0].EntryTime.Equal(bars[1].Time) || !got[1].EntryTime.Equal(bars[5].Time) {
+		t.Fatalf("one at a time: %+v", got)
+	}
+}

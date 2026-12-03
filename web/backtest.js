@@ -1,12 +1,19 @@
 const BT_HOLDS = {
   perps: [[1, '4 hours'], [3, '12 hours'], [6, '1 day'], [12, '2 days'], [18, '3 days'], [42, '1 week']],
-  stocks: [[1, '1 trading day'], [2, '2 trading days'], [3, '3 trading days'], [5, '1 week'], [10, '2 weeks']],
+  stocks: [[1, '1 trading day'], [2, '2 trading days'], [3, '3 trading days'], [5, '1 week'], [10, '2 weeks'], [20, '1 month (20 days)'], [40, '2 months (40 days)']],
 };
-const BT_KEY = 'backtest.settings';
+const BT_SIGNALS = {
+  perps: [['long', 'RSI LONG only (alerts)'], ['both', 'RSI LONG and SHORT']],
+  stocks: [['rsi', 'RSI LONG (alerts)'], ['demand', 'Deep demand zone'], ['insider', 'Insider cluster buys'], ['all', 'All three']],
+};
+const BT_SIGNAL_NAMES = { rsi: 'RSI LONG', demand: 'Deep demand', insider: 'Insider cluster' };
+const BT_KEY = 'backtest.settings.v2';
 
 const btEls = {
   market: document.getElementById('bt-market'),
   hold: document.getElementById('bt-hold'),
+  signal: document.getElementById('bt-signal'),
+  single: document.getElementById('bt-single'),
   stake: document.getElementById('bt-stake'),
   fee: document.getElementById('bt-fee'),
   note: document.getElementById('bt-note'),
@@ -23,12 +30,15 @@ let btRequest = 0;
 let btStarted = false;
 
 function btSettings() {
-  return load(BT_KEY, { market: 'perps', hold: { perps: 6, stocks: 1 }, stake: 100, fee: 0 });
+  return load(BT_KEY, { market: 'perps', hold: { perps: 6, stocks: 20 }, signal: { perps: 'long', stocks: 'rsi' }, single: true, stake: 100, fee: 0 });
 }
 
-function btFillHolds(market, selected) {
+function btFill(market, settings) {
   btEls.hold.innerHTML = BT_HOLDS[market]
-    .map(([v, label]) => `<option value="${v}"${v === selected ? ' selected' : ''}>${label}</option>`)
+    .map(([v, label]) => `<option value="${v}"${v === settings.hold[market] ? ' selected' : ''}>${label}</option>`)
+    .join('');
+  btEls.signal.innerHTML = BT_SIGNALS[market]
+    .map(([v, label]) => `<option value="${v}"${v === settings.signal[market] ? ' selected' : ''}>${label}</option>`)
     .join('');
 }
 
@@ -98,11 +108,25 @@ function btRender(d) {
   const p = d.params;
   const span = d.from && d.to ? `${btDate(d.from)} → ${btDate(d.to)}` : '';
   const unit = d.market === 'stocks' ? 'day' : '4h candle';
-  btEls.note.textContent = `${d.assets} assets, ${span}. A trade opens at the close of every ${unit} where the closed-${unit} signal switches to LONG or SHORT (the same moments an alert email goes out), and closes ${d.holdLabel} later at that candle's close. RSI ${p.Period}, MA ${p.MAPeriod}, levels ${p.Low}/${p.High}, extreme window ${p.Window}. $${d.stake} per trade, ${d.feePct}% fee per side, no slippage or funding. ${s.openTrades ? `${s.openTrades} recent trade(s) still inside the hold period are left out.` : ''} Past results do not predict future ones.`;
-  btEls.stats.innerHTML =
-    btCard('All signals', s.all, `<dt>Max drawdown</dt><dd class="neg">${btMoney(-s.maxDrawdown)}</dd>`) +
-    btCard('LONG signals', s.long) +
-    btCard('SHORT signals', s.short);
+  const what = {
+    long: `the closed-${unit} RSI signal switches to LONG (the same moments an alert email goes out)`,
+    both: `the closed-${unit} RSI signal switches to LONG or SHORT`,
+    rsi: `the closed-${unit} RSI signal switches to LONG (the same moments an alert email goes out)`,
+    demand: 'the close first lands in the bottom of its volume demand zone',
+    insider: 'a new insider purchase makes two or more insiders buying within 30 days',
+    all: 'any of RSI LONG, deep demand or an insider cluster starts',
+  }[d.signal];
+  const rsiNote = d.signal === 'demand' || d.signal === 'insider' ? '' : ` RSI ${p.Period}, MA ${p.MAPeriod}, levels ${p.Low}/${p.High}, extreme window ${p.Window}.`;
+  const insiderNote = d.signal === 'insider' || d.signal === 'all' ? ' Insider filings only go back about two years.' : '';
+  const overlap = d.single ? ' While a trade is open, new signals on the same asset are skipped.' : ' Signals that come while a trade is open on the same asset start extra, overlapping trades.';
+  btEls.note.textContent = `${d.assets} assets, ${span}. A trade opens at the close of every ${unit} where ${what}, and closes ${d.holdLabel} later at that ${unit}'s close.${overlap}${rsiNote}${insiderNote} $${d.stake} per trade, ${d.feePct}% fee per side, no slippage or funding. ${s.openTrades ? `${s.openTrades} recent trade(s) still inside the hold period are left out.` : ''} Past results do not predict future ones.`;
+  const allCard = btCard('All trades', s.all, `<dt>Max drawdown</dt><dd class="neg">${btMoney(-s.maxDrawdown)}</dd>`);
+  if (d.market === 'perps') {
+    btEls.stats.innerHTML = allCard + btCard('LONG signals', s.long) + (d.signal === 'both' ? btCard('SHORT signals', s.short) : '');
+  } else {
+    const keys = d.signal === 'all' ? ['rsi', 'demand', 'insider'] : [];
+    btEls.stats.innerHTML = allCard + keys.map(k => btCard(BT_SIGNAL_NAMES[k], d.bySignal?.[k] || { trades: 0 })).join('');
+  }
 
   btEnsureChart();
   const shift = tzOffset();
@@ -124,7 +148,7 @@ function btRender(d) {
     return `<tr title="${escapeHtml(t.reason)}">
       <td>${btDate(t.entryTime, withTime)}</td>
       <td><b>${escapeHtml(t.asset)}</b></td>
-      <td><span class="badge ${t.side}">${t.side === 'long' ? 'LONG' : 'SHORT'}</span></td>
+      <td><span class="badge ${t.side}">${t.side === 'long' ? 'LONG' : 'SHORT'}</span>${d.market === 'stocks' ? ` <span class="muted">${escapeHtml(BT_SIGNAL_NAMES[t.signal] || t.signal)}</span>` : ''}</td>
       <td class="num">${fmtPrice(t.entryPrice)}</td>
       <td class="num">${fmtPrice(t.exitPrice)}${t.open ? ' <span class="muted">(open)</span>' : ''}</td>
       <td class="num ${btCls(t.returnPct)}">${btPct(t.returnPct)}</td>
@@ -137,10 +161,14 @@ async function btRun() {
   const settings = btSettings();
   const market = btEls.market.value;
   const hold = +btEls.hold.value;
+  const signal = btEls.signal.value;
+  const single = btEls.single.checked;
   const stake = Math.max(+btEls.stake.value || 100, 1);
   const fee = Math.max(+btEls.fee.value || 0, 0);
   settings.market = market;
   settings.hold[market] = hold;
+  settings.signal[market] = signal;
+  settings.single = single;
   settings.stake = stake;
   settings.fee = fee;
   save(BT_KEY, settings);
@@ -148,7 +176,7 @@ async function btRun() {
   const id = ++btRequest;
   btEls.note.textContent = 'Running backtest…';
   try {
-    const resp = await fetch(`/api/backtest?market=${market}&hold=${hold}&stake=${stake}&fee=${fee}`);
+    const resp = await fetch(`/api/backtest?market=${market}&signal=${signal}&single=${single ? 1 : 0}&hold=${hold}&stake=${stake}&fee=${fee}`);
     if (!resp.ok) throw new Error(await resp.text());
     const d = await resp.json();
     if (id !== btRequest) return;
@@ -168,14 +196,15 @@ window.openBacktest = () => {
     btStarted = true;
     const settings = btSettings();
     btEls.market.value = settings.market;
-    btFillHolds(settings.market, settings.hold[settings.market]);
+    btFill(settings.market, settings);
+    btEls.single.checked = settings.single;
     btEls.stake.value = settings.stake;
     btEls.fee.value = settings.fee;
     btEls.market.addEventListener('change', () => {
-      btFillHolds(btEls.market.value, btSettings().hold[btEls.market.value]);
+      btFill(btEls.market.value, btSettings());
       btRun();
     });
-    for (const el of [btEls.hold, btEls.stake, btEls.fee]) el.addEventListener('change', btRun);
+    for (const el of [btEls.hold, btEls.signal, btEls.single, btEls.stake, btEls.fee]) el.addEventListener('change', btRun);
   }
   btRun();
 };

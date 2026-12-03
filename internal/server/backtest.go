@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"supplydemand/internal/backtest"
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
+	"supplydemand/internal/setups"
+	"supplydemand/internal/zones"
 )
 
 const (
@@ -28,20 +31,23 @@ type backtestAssetDTO struct {
 }
 
 type backtestResponse struct {
-	Market    string             `json:"market"`
-	Hold      int                `json:"hold"`
-	HoldLabel string             `json:"holdLabel"`
-	FeePct    float64            `json:"feePct"`
-	Stake     float64            `json:"stake"`
-	Params    rsi.Params         `json:"params"`
-	From      *int64             `json:"from"`
-	To        *int64             `json:"to"`
-	Assets    int                `json:"assets"`
-	Summary   backtest.Summary   `json:"summary"`
-	PerAsset  []backtestAssetDTO `json:"perAsset"`
-	Trades    []backtest.Trade   `json:"trades"`
-	Truncated bool               `json:"truncated"`
-	Error     string             `json:"error,omitempty"`
+	Market    string                    `json:"market"`
+	Signal    string                    `json:"signal"`
+	Single    bool                      `json:"single"`
+	BySignal  map[string]backtest.Stats `json:"bySignal"`
+	Hold      int                       `json:"hold"`
+	HoldLabel string                    `json:"holdLabel"`
+	FeePct    float64                   `json:"feePct"`
+	Stake     float64                   `json:"stake"`
+	Params    rsi.Params                `json:"params"`
+	From      *int64                    `json:"from"`
+	To        *int64                    `json:"to"`
+	Assets    int                       `json:"assets"`
+	Summary   backtest.Summary          `json:"summary"`
+	PerAsset  []backtestAssetDTO        `json:"perAsset"`
+	Trades    []backtest.Trade          `json:"trades"`
+	Truncated bool                      `json:"truncated"`
+	Error     string                    `json:"error,omitempty"`
 }
 
 type backtestCache struct {
@@ -57,6 +63,12 @@ type backtestCacheEntry struct {
 type backtestInput struct {
 	name, title string
 	bars        []backtest.Bar
+	buys        []setups.Buy
+}
+
+var backtestSignals = map[string][]string{
+	"perps":  {"long", "both"},
+	"stocks": {"rsi", "demand", "insider", "all"},
 }
 
 func holdLabel(market string, hold int) string {
@@ -100,14 +112,14 @@ func (s *Server) perpsBacktestInputs() ([]backtestInput, rsi.Params, string) {
 			if c.Time.Add(perps.Interval).After(now) {
 				break
 			}
-			bars = append(bars, backtest.Bar{Time: c.Time, Close: c.Close})
+			bars = append(bars, backtest.Bar{Time: c.Time, High: c.High, Low: c.Low, Close: c.Close, Volume: c.Volume})
 		}
 		inputs = append(inputs, backtestInput{name: a.Name(), bars: bars})
 	}
 	return inputs, snap.Params, ""
 }
 
-func (s *Server) stocksBacktestInputs() ([]backtestInput, rsi.Params, string) {
+func (s *Server) stocksBacktestInputs(insider bool) ([]backtestInput, rsi.Params, string) {
 	infos, err := s.store.ListSymbolInfo()
 	if err != nil {
 		return nil, s.config.StockRSI, err.Error()
@@ -123,32 +135,84 @@ func (s *Server) stocksBacktestInputs() ([]backtestInput, rsi.Params, string) {
 		if err != nil {
 			continue
 		}
-		if n := len(stored); n > 0 && now.Before(stored[n-1].Time.Add(stockSessionAfter)) {
+		if n := len(stored); n > 0 && now.Before(stored[n-1].Time.Add(setups.SessionLength)) {
 			stored = stored[:n-1]
 		}
 		bars := make([]backtest.Bar, len(stored))
 		for i, b := range stored {
-			bars[i] = backtest.Bar{Time: b.Time, Close: b.Close}
+			bars[i] = backtest.Bar{Time: b.Time, High: b.High, Low: b.Low, Close: b.Close, Volume: b.Volume}
 		}
-		inputs = append(inputs, backtestInput{name: info.Symbol, title: info.Name, bars: bars})
+		in := backtestInput{name: info.Symbol, title: info.Name, bars: bars}
+		if insider {
+			if trades, _, ok, err := s.store.InsiderTrades(info.Symbol); err == nil && ok {
+				in.buys = setups.Buys(trades)
+			}
+		}
+		inputs = append(inputs, in)
 	}
 	return inputs, s.config.StockRSI, ""
 }
 
+func (s *Server) entries(market, signal string, in backtestInput, p rsi.Params) []backtest.Entry {
+	if market == "perps" {
+		return backtest.RSIEntries(backtest.Closes(in.bars), p, signal == "both")
+	}
+	var out []backtest.Entry
+	if signal == "rsi" || signal == "all" {
+		for _, e := range backtest.RSIEntries(backtest.Closes(in.bars), p, false) {
+			e.Signal = "rsi"
+			out = append(out, e)
+		}
+	}
+	sbars := make([]setups.Bar, len(in.bars))
+	for i, b := range in.bars {
+		sbars[i] = setups.Bar(b)
+	}
+	if signal == "demand" || signal == "all" {
+		deep := setups.DeepDemand(sbars, setups.ZoneParams{
+			Lookback: s.config.Lookback,
+			Zones:    zones.Params{ThresholdPct: s.config.ThresholdPct, Resolution: s.config.Resolution},
+			Depth:    s.config.DeepDemand,
+		})
+		reason := fmt.Sprintf("Closed in the bottom %.0f%% of its demand zone", s.config.DeepDemand*100)
+		for _, e := range backtest.EdgeEntries(deep, func(int) string { return reason }) {
+			e.Signal = "demand"
+			out = append(out, e)
+		}
+	}
+	if (signal == "insider" || signal == "all") && len(in.buys) > 0 {
+		cluster := setups.InsiderCluster(sbars, in.buys)
+		for _, e := range backtest.EdgeEntries(cluster, func(i int) string {
+			c := setups.ClusterOn(in.buys, in.bars[i].Time)
+			return fmt.Sprintf("%d insiders bought $%.0fK in 30 days", c.Buyers, c.Value/1000)
+		}) {
+			e.Signal = "insider"
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
-	market := r.URL.Query().Get("market")
+	q := r.URL.Query()
+	market := q.Get("market")
 	if market != "stocks" {
 		market = "perps"
 	}
+	signal := q.Get("signal")
+	if !slices.Contains(backtestSignals[market], signal) {
+		signal = backtestSignals[market][0]
+	}
+	single := q.Get("single") != "0"
 	defHold := 6.0
 	if market == "stocks" {
-		defHold = 1
+		defHold = 20
 	}
 	hold := int(queryFloat(r, "hold", defHold, 1, 100))
 	fee := queryFloat(r, "fee", 0, 0, 5)
 	stake := queryFloat(r, "stake", 100, 1, 1e9)
 
-	key := fmt.Sprintf("%s|%d|%g|%g", market, hold, fee, stake)
+	key := fmt.Sprintf("%s|%s|%t|%d|%g|%g", market, signal, single, hold, fee, stake)
 	s.backtests.mu.Lock()
 	defer s.backtests.mu.Unlock()
 	if e, ok := s.backtests.entries[key]; ok && time.Since(e.at) < backtestCacheTTL {
@@ -160,12 +224,15 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 	var p rsi.Params
 	var errMsg string
 	if market == "stocks" {
-		inputs, p, errMsg = s.stocksBacktestInputs()
+		inputs, p, errMsg = s.stocksBacktestInputs(signal == "insider" || signal == "all")
 	} else {
 		inputs, p, errMsg = s.perpsBacktestInputs()
 	}
 	resp := backtestResponse{
 		Market:    market,
+		Signal:    signal,
+		Single:    single,
+		BySignal:  map[string]backtest.Stats{},
 		Hold:      hold,
 		HoldLabel: holdLabel(market, hold),
 		FeePct:    fee,
@@ -193,7 +260,7 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 		if last := in.bars[len(in.bars)-1].Time; last.After(to) {
 			to = last
 		}
-		trades := backtest.Trades(in.name, in.bars, p, hold, fee)
+		trades := backtest.Run(in.name, "rsi", in.bars, s.entries(market, signal, in, p), hold, fee, single)
 		if len(trades) == 0 {
 			continue
 		}
@@ -203,6 +270,13 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.From, resp.To = unixPtr(from), unixPtr(to)
 	resp.Summary = backtest.Summarize(all, stake)
+	groups := map[string][]backtest.Trade{}
+	for _, t := range all {
+		groups[t.Signal] = append(groups[t.Signal], t)
+	}
+	for sig, ts := range groups {
+		resp.BySignal[sig] = backtest.Summarize(ts, stake).All
+	}
 	sort.Slice(resp.PerAsset, func(i, j int) bool { return resp.PerAsset[i].Stats.PnL > resp.PerAsset[j].Stats.PnL })
 	sort.SliceStable(all, func(i, j int) bool { return all[i].EntryTime.After(all[j].EntryTime) })
 	if len(all) > backtestMaxTrades {
