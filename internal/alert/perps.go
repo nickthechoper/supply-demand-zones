@@ -128,7 +128,7 @@ func (c *PerpsChecker) send(hits []perpHit) error {
 	for _, h := range hits {
 		a, s := h.asset, h.asset.Closed
 		fmt.Fprintf(&text, "%s: %s at %g\n  RSI %.1f, MA %.1f, diff %+.1f | 4h %s, 24h %s, 7d %s\n  %s\n\n",
-			a.Name(), SideLabel(s.Side), a.Price, s.RSI, s.RSIMA, s.Diff, pct(s.Change1), pct(s.Change6), pct(s.Change42), s.Reason)
+			a.Name(), SideLabel(s.Side), a.Price, s.RSI, s.RSIMA, s.Diff, pct(s.Moves[0]), pct(s.Moves[1]), pct(s.Moves[2]), s.Reason)
 		color := "#555"
 		switch s.Side {
 		case rsi.Long:
@@ -137,7 +137,7 @@ func (c *PerpsChecker) send(hits []perpHit) error {
 			color = "#c0392b"
 		}
 		fmt.Fprintf(&page, `<tr><td><b>%s</b></td><td style="color:%s"><b>%s</b></td><td align="right">%g</td><td align="right">%.1f</td><td align="right">%.1f</td><td align="right">%+.1f</td><td align="right">%s</td><td align="right">%s</td><td align="right">%s</td><td>%s</td></tr>`,
-			html.EscapeString(a.Name()), color, html.EscapeString(SideLabel(s.Side)), a.Price, s.RSI, s.RSIMA, s.Diff, pct(s.Change1), pct(s.Change6), pct(s.Change42), html.EscapeString(s.Reason))
+			html.EscapeString(a.Name()), color, html.EscapeString(SideLabel(s.Side)), a.Price, s.RSI, s.RSIMA, s.Diff, pct(s.Moves[0]), pct(s.Moves[1]), pct(s.Moves[2]), html.EscapeString(s.Reason))
 	}
 	page.WriteString("</table>")
 	footer := "Signals use closed 4h candles from Polymarket perps. Research tool, not financial advice."

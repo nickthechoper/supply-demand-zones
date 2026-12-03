@@ -19,6 +19,7 @@ import (
 	"supplydemand/internal/finra"
 	"supplydemand/internal/openinsider"
 	"supplydemand/internal/perps"
+	"supplydemand/internal/rsi"
 	"supplydemand/internal/store"
 	"supplydemand/internal/tic"
 	"supplydemand/internal/yahoo"
@@ -35,11 +36,13 @@ type Config struct {
 	Peers        map[string][]string
 	DeepDemand   float64
 	Perps        *perps.Watcher
+	StockRSI     rsi.Params
 }
 
 type Server struct {
-	store  *store.Store
-	config Config
+	store    *store.Store
+	config   Config
+	stockRSI stockRSICache
 }
 
 func New(st *store.Store, cfg Config) *Server {
@@ -113,6 +116,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/japan-flows", s.handleJapanFlows)
 	mux.HandleFunc("/api/us-flows", s.handleUSFlows)
 	mux.HandleFunc("/api/perps", s.handlePerps)
+	mux.HandleFunc("/api/rsi/stocks", s.handleStocksRSI)
 	files := http.FileServer(http.Dir(s.config.WebDir))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
