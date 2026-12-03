@@ -179,6 +179,16 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("creating bond_history table: %w", err)
 	}
 
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS perp_alerts (
+			symbol  TEXT PRIMARY KEY,
+			side    TEXT NOT NULL,
+			sent_at INTEGER NOT NULL
+		)
+	`); err != nil {
+		return nil, fmt.Errorf("creating perp_alerts table: %w", err)
+	}
+
 	return &Store{db: db}, nil
 }
 
@@ -685,4 +695,21 @@ func unixOrZero(ts int64) time.Time {
 		return time.Time{}
 	}
 	return time.Unix(ts, 0).UTC()
+}
+
+func (s *Store) PerpAlertSide(symbol string) (string, error) {
+	var side string
+	err := s.db.QueryRow(`SELECT side FROM perp_alerts WHERE symbol = ?`, symbol).Scan(&side)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return side, err
+}
+
+func (s *Store) SetPerpAlertSide(symbol, side string) error {
+	_, err := s.db.Exec(`
+		INSERT INTO perp_alerts (symbol, side, sent_at) VALUES (?, ?, ?)
+		ON CONFLICT(symbol) DO UPDATE SET side = excluded.side, sent_at = excluded.sent_at
+	`, symbol, side, time.Now().Unix())
+	return err
 }

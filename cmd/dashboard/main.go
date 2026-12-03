@@ -18,6 +18,8 @@ import (
 	"supplydemand/internal/alert"
 	"supplydemand/internal/mail"
 	"supplydemand/internal/openinsider"
+	"supplydemand/internal/perps"
+	"supplydemand/internal/rsi"
 	"supplydemand/internal/server"
 	"supplydemand/internal/store"
 	"supplydemand/internal/worker"
@@ -56,6 +58,15 @@ func main() {
 	smtpPort := flag.String("alert-smtp-port", "", "SMTP server port (465 uses implicit TLS, anything else uses STARTTLS when offered); defaults to the mail config, then 587")
 	smtpUser := flag.String("alert-smtp-user", "", "SMTP username; the password comes from ALERT_SMTP_PASSWORD or the mail config")
 	mailConfigPath := flag.String("mail-config", "config/mail.json", "JSON file with SMTP user, pass, host and port; flags and ALERT_SMTP_PASSWORD override it")
+	perpsOn := flag.Bool("perps", true, "watch Polymarket perps on 4h candles for RSI long/short setups")
+	perpsSymbols := flag.String("perps-symbols", "", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty watches all)")
+	perpsLow := flag.Float64("perps-rsi-low", 17, "RSI level that counts as oversold (long setups)")
+	perpsHigh := flag.Float64("perps-rsi-high", 83, "RSI level that counts as overbought (short setups)")
+	perpsRSIPeriod := flag.Int("perps-rsi-period", 14, "RSI length")
+	perpsMAPeriod := flag.Int("perps-rsi-ma", 14, "length of the simple moving average of RSI")
+	perpsWindow := flag.Int("perps-window", 6, "4h candles back an RSI extreme still counts once RSI turns (6 = 24h)")
+	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
+	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")
 	flag.Parse()
 
 	if err := os.MkdirAll(filepath.Dir(*logPath), 0o755); err != nil {
@@ -118,6 +129,7 @@ func main() {
 	openinsider.UseLatestStore(st.LatestInsider, st.SetLatestInsider)
 
 	var afterBars, afterBonds func(symbol string)
+	var afterPerps func(perps.Snapshot)
 	mailCfg, err := mail.LoadConfig(*mailConfigPath)
 	if err != nil {
 		log.Fatalf("loading mail config: %v", err)
@@ -167,6 +179,18 @@ func main() {
 				}).Check
 				log.Printf("bond yield move alerts enabled for %s at %.1fx the typical move and at least %.0f bp", to, *alertBondSigma, *alertBondMinBp)
 			}
+			if *perpsOn {
+				afterPerps = alert.NewPerps(alert.PerpsConfig{
+					Store:        st,
+					Mailer:       sender,
+					To:           splitList(to),
+					CC:           splitList(*alertCC),
+					BCC:          splitList(*alertBCC),
+					Watch:        *perpsAlertWatch,
+					DashboardURL: "http://localhost" + *addr + "/perps.html",
+				}).Check
+				log.Printf("perps 4h RSI alerts enabled for %s", to)
+			}
 		}
 	}
 
@@ -174,6 +198,24 @@ func main() {
 	defer stop()
 
 	openinsider.StartLatestRefresh(ctx)
+
+	var perpsWatcher *perps.Watcher
+	if *perpsOn {
+		perpsWatcher = perps.NewWatcher(perps.Config{
+			Params: rsi.Params{
+				Period:   *perpsRSIPeriod,
+				MAPeriod: *perpsMAPeriod,
+				Low:      *perpsLow,
+				High:     *perpsHigh,
+				Window:   *perpsWindow,
+			},
+			Symbols:  splitList(*perpsSymbols),
+			Refresh:  *perpsRefresh,
+			Pacing:   300 * time.Millisecond,
+			OnUpdate: afterPerps,
+		})
+		go perpsWatcher.Run(ctx)
+	}
 
 	workerDone := make(chan struct{})
 	go func() {
@@ -197,6 +239,7 @@ func main() {
 		WebDir:       *webDir,
 		Peers:        defaultPeers,
 		DeepDemand:   *alertDepth,
+		Perps:        perpsWatcher,
 	})
 
 	httpServer := &http.Server{
