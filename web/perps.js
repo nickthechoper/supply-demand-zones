@@ -102,6 +102,18 @@ function badge(sig) {
   return `<span class="badge ${sig.side}" title="${escapeHtml(sig.reason)}">${escapeHtml(sig.label)}</span>`;
 }
 
+const SETUPS = {
+  'deep-demand': ['Deep demand', 'Closed in the bottom of its volume demand zone. Backtested at about +2.8% over 20 trading days.'],
+  'insider-cluster': ['Insider cluster', 'Two or more insiders bought shares in the last 30 days. Backtested at about +4.2% over 20 trading days.'],
+};
+
+function setupChips(a) {
+  return (a.setups || []).map(s => {
+    const [label, title] = SETUPS[s] || [s, ''];
+    return `<span class="setup" title="${escapeHtml(title)}">${escapeHtml(label)}</span>`;
+  }).join('');
+}
+
 function sortValue(a, key) {
   switch (key) {
     case 'name': return a.name;
@@ -119,7 +131,7 @@ function visible() {
   return data.assets.filter(a => {
     if (q && ![a.name, a.title, a.category].some(v => v && v.toLowerCase().includes(q))) return false;
     if (filters.starred && !starred.has(a.name)) return false;
-    if (filters.signals && (SIDE_RANK[a.closed.side] ?? 0) < 3 && (SIDE_RANK[a.live.side] ?? 0) < 3) return false;
+    if (filters.signals && (SIDE_RANK[a.closed.side] ?? 0) < 3 && (SIDE_RANK[a.live.side] ?? 0) < 3 && !a.setups?.length) return false;
     return true;
   }).sort((a, b) => {
     const va = sortValue(a, sortKey), vb = sortValue(b, sortKey);
@@ -145,7 +157,9 @@ function renderCards() {
 function render() {
   const shown = visible();
   const counts = data.assets.reduce((m, a) => (m[a.closed.side] = (m[a.closed.side] || 0) + 1, m), {});
-  summaryEl.textContent = `${shown.length} of ${data.assets.length} assets · ${counts.long || 0} long · ${counts.short || 0} short · ${(counts['watch-long'] || 0) + (counts['watch-short'] || 0)} at an extreme`;
+  const setupCounts = data.assets.reduce((m, a) => ((a.setups || []).forEach(s => m[s] = (m[s] || 0) + 1), m), {});
+  summaryEl.textContent = `${shown.length} of ${data.assets.length} assets · ${counts.long || 0} long · ${counts.short || 0} short · ${(counts['watch-long'] || 0) + (counts['watch-short'] || 0)} at an extreme`
+    + (tab === 'stocks' ? ` · ${setupCounts['deep-demand'] || 0} deep demand · ${setupCounts['insider-cluster'] || 0} insider cluster` : '');
   emptyEl.classList.toggle('hidden', shown.length > 0);
   for (const b of filterButtons) b.setAttribute('aria-pressed', String(!!filters[b.dataset.filter]));
   for (const th of headers) {
@@ -164,7 +178,7 @@ function render() {
   rowsEl.innerHTML = shown.map(a => {
     const l = a.live;
     const row = `<tr class="row" data-name="${escapeHtml(a.name)}">
-      <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${escapeHtml(a.name)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : a.category)}</span>${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
+      <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${escapeHtml(a.name)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : a.category)}</span>${setupChips(a)}${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
       <td>${badge(a.closed)}</td>
       <td>${badge(l)}</td>
       <td class="num">${fmtPrice(a.price)}</td>

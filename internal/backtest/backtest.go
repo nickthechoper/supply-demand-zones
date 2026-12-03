@@ -1,6 +1,7 @@
 package backtest
 
 import (
+	"cmp"
 	"math"
 	"sort"
 	"time"
@@ -9,61 +10,101 @@ import (
 )
 
 type Bar struct {
-	Time  time.Time
-	Close float64
+	Time   time.Time
+	High   float64
+	Low    float64
+	Close  float64
+	Volume float64
+}
+
+type Entry struct {
+	I      int
+	Side   rsi.Side
+	Signal string
+	Reason string
 }
 
 type Trade struct {
 	Asset      string    `json:"asset"`
 	Side       rsi.Side  `json:"side"`
+	Signal     string    `json:"signal"`
 	EntryTime  time.Time `json:"entryTime"`
 	EntryPrice float64   `json:"entryPrice"`
 	ExitTime   time.Time `json:"exitTime"`
 	ExitPrice  float64   `json:"exitPrice"`
 	ReturnPct  float64   `json:"returnPct"`
 	Open       bool      `json:"open"`
-	RSI        float64   `json:"rsi"`
 	Reason     string    `json:"reason"`
 }
 
-func Trades(asset string, bars []Bar, p rsi.Params, hold int, feePct float64) []Trade {
-	hold = max(hold, 1)
+func Closes(bars []Bar) []float64 {
 	closes := make([]float64, len(bars))
 	for i, b := range bars {
 		closes[i] = b.Close
 	}
+	return closes
+}
+
+func RSIEntries(closes []float64, p rsi.Params, shorts bool) []Entry {
 	r := rsi.Compute(closes, p.Period)
 	ma := rsi.SMA(r, p.MAPeriod)
-
-	var trades []Trade
+	var out []Entry
 	var prev rsi.Side
-	for i := range bars {
+	for i := range closes {
 		sig := rsi.At(closes, r, ma, i, p)
 		if sig.Side == rsi.Insufficient || sig.Side == prev {
 			continue
 		}
 		prev = sig.Side
-		if sig.Side != rsi.Long && sig.Side != rsi.Short {
+		if sig.Side == rsi.Long || (shorts && sig.Side == rsi.Short) {
+			out = append(out, Entry{I: i, Side: sig.Side, Reason: sig.Reason})
+		}
+	}
+	return out
+}
+
+func EdgeEntries(cond []bool, reason func(i int) string) []Entry {
+	var out []Entry
+	for i, on := range cond {
+		if on && (i == 0 || !cond[i-1]) {
+			out = append(out, Entry{I: i, Side: rsi.Long, Reason: reason(i)})
+		}
+	}
+	return out
+}
+
+func Run(asset, signal string, bars []Bar, entries []Entry, hold int, feePct float64, oneAtATime bool) []Trade {
+	hold = max(hold, 1)
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].I < entries[j].I })
+	var trades []Trade
+	busyUntil := -1
+	for _, e := range entries {
+		if e.I < 0 || e.I >= len(bars) || (oneAtATime && e.I <= busyUntil) {
 			continue
 		}
-		exit := i + hold
+		exit := e.I + hold
 		t := Trade{
 			Asset:      asset,
-			Side:       sig.Side,
-			EntryTime:  bars[i].Time,
-			EntryPrice: closes[i],
-			RSI:        sig.RSI,
-			Reason:     sig.Reason,
+			Side:       e.Side,
+			Signal:     cmp.Or(e.Signal, signal),
+			EntryTime:  bars[e.I].Time,
+			EntryPrice: bars[e.I].Close,
+			Reason:     e.Reason,
 		}
 		if exit >= len(bars) {
 			exit = len(bars) - 1
 			t.Open = true
 		}
-		t.ExitTime, t.ExitPrice = bars[exit].Time, closes[exit]
+		t.ExitTime, t.ExitPrice = bars[exit].Time, bars[exit].Close
 		t.ReturnPct = returnPct(t.Side, t.EntryPrice, t.ExitPrice) - 2*feePct
 		trades = append(trades, t)
+		busyUntil = exit
 	}
 	return trades
+}
+
+func Trades(asset string, bars []Bar, p rsi.Params, hold int, feePct float64) []Trade {
+	return Run(asset, "rsi", bars, RSIEntries(Closes(bars), p, true), hold, feePct, false)
 }
 
 func returnPct(side rsi.Side, entry, exit float64) float64 {
@@ -141,10 +182,10 @@ func Summarize(trades []Trade, stake float64) Summary {
 			continue
 		}
 		closed = append(closed, t)
-		if t.Side == rsi.Long {
-			long = append(long, t)
-		} else {
+		if t.Side == rsi.Short {
 			short = append(short, t)
+		} else {
+			long = append(long, t)
 		}
 	}
 	sum.All, sum.Long, sum.Short = stats(closed, stake), stats(long, stake), stats(short, stake)

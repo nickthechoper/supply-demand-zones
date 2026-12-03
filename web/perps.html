@@ -91,6 +91,8 @@
   .bt-controls { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); align-items: end; margin-bottom: var(--space-3); }
   .bt-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   .bt-controls select, .bt-controls input { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; color: var(--text); font: inherit; font-size: 13px; min-width: 120px; }
+  .bt-controls label.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 7px; }
+  .bt-controls label.check input { min-width: 0; }
   .bt-note { font-size: 12px; margin-bottom: var(--space-4); max-width: 900px; }
   .bt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
   .bt-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
@@ -137,6 +139,7 @@
   .badge.watch-long, .badge.lean-long { color: var(--pos); }
   .badge.watch-short, .badge.lean-short { color: var(--neg); }
   .badge.neutral, .badge.insufficient { color: var(--faint); }
+  .setup { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; color: var(--pos); border: 1px dashed var(--pos); white-space: nowrap; }
   .star { background: none; border: 0; cursor: pointer; color: var(--faint); font-size: 15px; padding: 0 4px 0 0; }
   .star[aria-pressed="true"] { color: var(--warn); }
   .rsi-bar { position: relative; display: inline-block; width: 90px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; margin-left: 6px; overflow: hidden; }
@@ -225,9 +228,11 @@
             <option value="stocks">Your stocks · daily signals</option>
           </select>
         </label>
+        <label>Signal <select id="bt-signal"></select></label>
         <label>Hold each signal for <select id="bt-hold"></select></label>
         <label>Stake per trade ($) <input id="bt-stake" type="number" min="1" step="10" value="100" /></label>
         <label>Fee per side (%) <input id="bt-fee" type="number" min="0" max="5" step="0.01" value="0" /></label>
+        <label class="check"><input id="bt-single" type="checkbox" checked /> One trade per asset at a time</label>
       </div>
       <div class="bt-note muted" id="bt-note"></div>
       <div class="bt-stats" id="bt-stats"></div>

@@ -69,6 +69,10 @@ func main() {
 	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
 	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
 	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")
+	perpsAlertShorts := flag.Bool("perps-alert-shorts", false, "also email SHORT perp setups (backtests showed shorts losing money)")
+	stockAlerts := flag.Bool("stock-alerts", true, "email daily RSI LONG setups and insider cluster buys for tracked stocks")
+	stockAlertHold := flag.Int("stock-alert-hold", 20, "trading days the stock alert emails suggest holding (the backtested holding time)")
+	perpsAlertHold := flag.Duration("perps-alert-hold", 24*time.Hour, "after a perp alert, stay quiet on that perp for this long (the backtested holding time)")
 	flag.Parse()
 
 	if err := os.MkdirAll(filepath.Dir(*logPath), 0o755); err != nil {
@@ -127,10 +131,20 @@ func main() {
 		log.Fatalf("no symbols tracked; pass -symbols or -symbols-csv")
 	}
 
+	stockRSIParams := rsi.Params{
+		Period:   *perpsRSIPeriod,
+		MAPeriod: *perpsMAPeriod,
+		Low:      *perpsLow,
+		High:     *perpsHigh,
+		Window:   *stocksWindow,
+		Moves:    [3]int{1, 5, 21},
+		Unit:     "days",
+	}
+
 	worker.BackfillNames(st, trackedSymbols)
 	openinsider.UseLatestStore(st.LatestInsider, st.SetLatestInsider)
 
-	var afterBars, afterBonds func(symbol string)
+	var afterBars, afterBonds, afterInsider func(symbol string)
 	var afterPerps func(perps.Snapshot)
 	mailCfg, err := mail.LoadConfig(*mailConfigPath)
 	if err != nil {
@@ -168,6 +182,25 @@ func main() {
 				Depth:    *alertDepth,
 			}).Check
 			log.Printf("demand zone email alerts enabled for %s", to)
+			if *stockAlerts {
+				stocks := alert.NewStocks(alert.StocksConfig{
+					Store:        st,
+					Mailer:       sender,
+					To:           splitList(to),
+					CC:           splitList(*alertCC),
+					BCC:          splitList(*alertBCC),
+					Params:       stockRSIParams,
+					HoldDays:     *stockAlertHold,
+					DashboardURL: "http://localhost" + *addr + "/perps.html",
+				})
+				zonesCheck := afterBars
+				afterBars = func(symbol string) {
+					zonesCheck(symbol)
+					stocks.CheckRSI(symbol)
+				}
+				afterInsider = stocks.CheckInsider
+				log.Printf("stock RSI LONG and insider cluster alerts enabled for %s", to)
+			}
 			if *alertBondSigma > 0 {
 				afterBonds = alert.NewBond(alert.BondConfig{
 					Store:       st,
@@ -189,6 +222,8 @@ func main() {
 					CC:           splitList(*alertCC),
 					BCC:          splitList(*alertBCC),
 					Watch:        *perpsAlertWatch,
+					Shorts:       *perpsAlertShorts,
+					Hold:         *perpsAlertHold,
 					DashboardURL: "http://localhost" + *addr + "/perps.html",
 				}).Check
 				log.Printf("perps 4h RSI alerts enabled for %s", to)
@@ -226,12 +261,13 @@ func main() {
 	go func() {
 		defer close(workerDone)
 		worker.Run(ctx, trackedSymbols, worker.Config{
-			Store:      st,
-			Peers:      defaultPeers,
-			FetchRange: *fetchRange,
-			Pacing:     *fetchPacing,
-			AfterBars:  afterBars,
-			AfterBonds: afterBonds,
+			Store:        st,
+			Peers:        defaultPeers,
+			FetchRange:   *fetchRange,
+			Pacing:       *fetchPacing,
+			AfterBars:    afterBars,
+			AfterBonds:   afterBonds,
+			AfterInsider: afterInsider,
 		})
 	}()
 
@@ -245,15 +281,7 @@ func main() {
 		Peers:        defaultPeers,
 		DeepDemand:   *alertDepth,
 		Perps:        perpsWatcher,
-		StockRSI: rsi.Params{
-			Period:   *perpsRSIPeriod,
-			MAPeriod: *perpsMAPeriod,
-			Low:      *perpsLow,
-			High:     *perpsHigh,
-			Window:   *stocksWindow,
-			Moves:    [3]int{1, 5, 21},
-			Unit:     "days",
-		},
+		StockRSI:     stockRSIParams,
 	})
 
 	httpServer := &http.Server{

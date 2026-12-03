@@ -59,8 +59,8 @@ Email alerts switch on when SMTP is configured. Without it, the dashboard still 
 
 - **Demand zone alerts**: sent when a tracked stock enters the deep part of its demand zone.
 - **Bond yield alerts**: sent when a company's headline bond yield moves by `-alert-bond-sigma` times its typical move (3x by default, and at least `-alert-bond-min-bp` basis points) over 1 or 5 trading days. Set sigma to `0` to turn these off.
-
-- **Perps alerts**: one email per new 4h LONG or SHORT setup on Polymarket perps (see below). Add `-perps-alert-watch` to also be told when RSI first reaches an extreme.
+- **Perps alerts**: one email per new 4h LONG setup on Polymarket perps (see below). After an alert, the same perp stays quiet for `-perps-alert-hold` (24h, the holding time that backtested best). SHORT setups lost money in backtests, so they are only emailed with `-perps-alert-shorts`. Add `-perps-alert-watch` to also be told when RSI first reaches an extreme.
+- **Stock alerts**: one email when a tracked stock's closed daily RSI signal turns LONG, and one when a new insider purchase means two or more insiders have bought within 30 days (an insider cluster). The emails suggest holding about `-stock-alert-hold` (20) trading days. Turn them off with `-stock-alerts=false`. The first check of each stock after start-up only records its state, so a restart does not resend old signals.
 
 Configure SMTP with `config/mail.json` (git-ignored):
 
@@ -84,9 +84,9 @@ The perps watcher loads 4h candles for every Polymarket perp every `-perps-refre
 
 The signal column and the emails use closed candles only; the Live column includes the forming candle at the current mark price. An alert fires once per setup and re-arms when the asset leaves it. Limit the watch list with `-perps-symbols BTC,ETH,NVDA`, or turn it off with `-perps=false`.
 
-The **Backtest** tab replays those rules over the loaded history: it opens a trade at the close of every candle where the closed-candle signal switches to LONG or SHORT (the moments an alert goes out) and closes it after the chosen hold period. You set the stake per trade and a fee per side. It shows total P&L, win rate and average return for longs and shorts, a cumulative P&L curve, results per asset and every trade. Slippage and funding are not included. Perps backtests use `-perps-history` 4h candles (1000, about 5.5 months, the API's limit); stock backtests use up to 1000 daily bars.
+The **Backtest** tab replays those rules over the loaded history: it opens a trade at the close of every candle where the closed-candle signal switches to LONG (or SHORT too, if you pick it) and closes it after the chosen hold period. For stocks you can also test deep demand (the close first reaching the bottom `-alert-depth` of the demand zone, with zones recomputed from past bars only) and insider clusters, or all three together. With "One trade per asset at a time" (on by default), signals that arrive while a trade on the same asset is open are skipped, which is how the alerts behave. You set the stake per trade and a fee per side. It shows total P&L, win rate and average return for longs and shorts, a cumulative P&L curve, results per asset and every trade. Slippage and funding are not included. Perps backtests use `-perps-history` 4h candles (1000, about 5.5 months, the API's limit); stock backtests use up to 1000 daily bars.
 
-The **Your stocks** tab applies the same rules to every tracked stock that is not a Polymarket stock or index perp, using the daily bars the dashboard already downloads, so it adds no fetching and sends no email. Today's bar counts as closed once the session is over. A stock that is listed on Polymarket appears only on the perps tab. `-stocks-rsi-window` (3 trading days) sets how far back an RSI extreme still counts; the levels and lengths follow the `-perps-rsi-*` flags.
+The **Your stocks** tab applies the same rules to every tracked stock that is not a Polymarket stock or index perp, using the daily bars the dashboard already downloads, so it adds no fetching. Stocks in the bottom of their demand zone get a **Deep demand** tag, and stocks where two or more insiders bought in the last 30 days get an **Insider cluster** tag; "Signals only" keeps those too. Today's bar counts as closed once the session is over. A stock that is listed on Polymarket appears only on the perps tab. `-stocks-rsi-window` (3 trading days) sets how far back an RSI extreme still counts; the levels and lengths follow the `-perps-rsi-*` flags.
 
 ## Data sources
 
