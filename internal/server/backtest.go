@@ -40,6 +40,7 @@ type backtestResponse struct {
 	FeePct    float64                   `json:"feePct"`
 	Stake     float64                   `json:"stake"`
 	Params    rsi.Params                `json:"params"`
+	RunAt     *int64                    `json:"runAt"`
 	From      *int64                    `json:"from"`
 	To        *int64                    `json:"to"`
 	Assets    int                       `json:"assets"`
@@ -287,6 +288,8 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 	if s.backtests.entries == nil {
 		s.backtests.entries = map[string]backtestCacheEntry{}
 	}
-	s.backtests.entries[key] = backtestCacheEntry{at: time.Now(), resp: resp}
+	now := time.Now()
+	resp.RunAt = unixPtr(now)
+	s.backtests.entries[key] = backtestCacheEntry{at: now, resp: resp}
 	writeJSON(w, "/api/backtest", resp)
 }
