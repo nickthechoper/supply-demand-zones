@@ -210,7 +210,18 @@ window.openBacktest = () => {
       btFill(btEls.market.value, btSettings());
       btRun();
     });
-    for (const el of [btEls.hold, btEls.signal, btEls.single, btEls.stake, btEls.fee]) el.addEventListener('change', btRun);
+    for (const el of [btEls.hold, btEls.signal, btEls.single]) el.addEventListener('change', () => btRun());
+    let typing = 0;
+    for (const el of [btEls.stake, btEls.fee]) {
+      el.addEventListener('input', () => {
+        clearTimeout(typing);
+        if (el.value !== '' && el.checkValidity()) typing = setTimeout(() => btRun(), 500);
+      });
+      el.addEventListener('change', () => {
+        clearTimeout(typing);
+        btRun();
+      });
+    }
   }
   btRun();
 };
