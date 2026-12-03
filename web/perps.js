@@ -155,75 +155,194 @@ function render() {
     </tr>`;
     if (!open.has(a.name)) return row;
     return row + `<tr class="detail"><td colspan="11">
-      <div><b>Closed 4h:</b> ${escapeHtml(a.closed.reason)}</div>
+      <div><b>Closed ${tab === 'stocks' ? 'day' : '4h'}:</b> ${escapeHtml(a.closed.reason)}</div>
       <div><b>Live:</b> ${escapeHtml(l.reason)}</div>
-      <canvas data-chart="${escapeHtml(a.name)}"></canvas>
+      <div class="chart-slot" data-slot="${escapeHtml(a.name)}"></div>
       <div class="muted">${a.candles} ${tab === 'stocks' ? 'daily bars' : 'candles'} loaded · ${tab === 'stocks'
         ? `<a href="chart.html?symbol=${encodeURIComponent(a.name)}">Open zone chart</a>`
         : `<a href="https://polymarket.com/perps/asset/${encodeURIComponent(a.name.toLowerCase())}" target="_blank" rel="noopener">Open on Polymarket</a>`}</div>
     </td></tr>`;
   }).join('');
 
-  for (const c of rowsEl.querySelectorAll('canvas[data-chart]')) {
-    drawChart(c, data.assets.find(a => a.name === c.dataset.chart));
+  for (const slot of rowsEl.querySelectorAll('[data-slot]')) mountChart(slot, slot.dataset.slot);
+  for (const key of [...charts.keys()]) {
+    const [t, name] = key.split('|');
+    if (t !== tab || !open.has(name)) destroyChart(key);
   }
   renderCards();
 }
 
-function drawChart(canvas, asset) {
-  if (!asset || !asset.history?.length) return;
-  const css = getComputedStyle(document.documentElement);
-  const dpr = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
-  const pts = asset.history;
-  const priceH = h * 0.45, rsiTop = priceH + 12, rsiH = h - rsiTop - 4;
-  const x = i => 8 + (i / Math.max(pts.length - 1, 1)) * (w - 16);
+const charts = new Map();
+const CHART_COLORS = { up: '#26a69a', down: '#ef5350', rsi: '#b39ddb', ma: '#ffd54f', grid: '#1c2128', border: '#2a3038', text: '#e6e6e6' };
+const PRICE_SCALE_WIDTH = 80;
+const tzOffset = () => -new Date().getTimezoneOffset() * 60;
 
-  const closes = pts.map(p => p.close);
-  const lo = Math.min(...closes), hi = Math.max(...closes);
-  const py = v => 4 + (1 - (v - lo) / ((hi - lo) || 1)) * (priceH - 8);
-  ctx.strokeStyle = css.getPropertyValue('--accent');
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  pts.forEach((p, i) => (i ? ctx.lineTo(x(i), py(p.close)) : ctx.moveTo(x(i), py(p.close))));
-  ctx.stroke();
+function pricePrecision(v) {
+  const abs = Math.abs(v || 0);
+  return abs >= 1000 ? 1 : abs >= 10 ? 2 : abs >= 1 ? 3 : abs >= 0.01 ? 5 : 8;
+}
 
-  const ry = v => rsiTop + (1 - v / 100) * rsiH;
-  const p = data.params;
-  ctx.fillStyle = 'rgba(79,209,197,.12)';
-  ctx.fillRect(0, ry(p.Low), w, ry(0) - ry(p.Low));
-  ctx.fillStyle = 'rgba(239,139,136,.12)';
-  ctx.fillRect(0, ry(100), w, ry(p.High) - ry(100));
-  ctx.strokeStyle = css.getPropertyValue('--border');
-  ctx.lineWidth = 1;
-  for (const lvl of [p.Low, 50, p.High]) {
-    ctx.beginPath();
-    ctx.moveTo(0, ry(lvl));
-    ctx.lineTo(w, ry(lvl));
-    ctx.stroke();
+function newPane(el, showTime) {
+  return LightweightCharts.createChart(el, {
+    autoSize: true,
+    layout: { background: { color: '#0e1117' }, textColor: CHART_COLORS.text, fontSize: 11 },
+    grid: { vertLines: { color: CHART_COLORS.grid }, horzLines: { color: CHART_COLORS.grid } },
+    timeScale: { visible: showTime, borderColor: CHART_COLORS.border, timeVisible: tab === 'perps', secondsVisible: false },
+    rightPriceScale: { borderColor: CHART_COLORS.border, minimumWidth: PRICE_SCALE_WIDTH },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    handleScroll: { mouseWheel: false },
+    handleScale: { mouseWheel: false, pinch: false },
+  });
+}
+
+function fmtWhen(t) {
+  const d = new Date((t - tzOffset()) * 1000);
+  const opts = tab === 'perps'
+    ? { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }
+    : { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' };
+  return d.toLocaleString(undefined, opts);
+}
+
+function buildChart(name) {
+  const el = document.createElement('div');
+  el.className = 'detail-chart';
+  el.innerHTML = `
+    <div class="legend" data-legend></div>
+    <div class="pane price-pane"></div>
+    <div class="pane-label">RSI ${data.params.Period} <span style="color:${CHART_COLORS.rsi}">●</span> · MA ${data.params.MAPeriod} <span style="color:${CHART_COLORS.ma}">●</span> · ${data.params.Low} / ${data.params.High}</div>
+    <div class="pane rsi-pane"></div>
+    <div class="pane-label">RSI − MA</div>
+    <div class="pane diff-pane"></div>
+    <div class="muted chart-status">Loading chart…</div>`;
+  const panes = [...el.querySelectorAll('.pane')];
+  const price = newPane(panes[0], false);
+  const rsiChart = newPane(panes[1], false);
+  const diffChart = newPane(panes[2], true);
+
+  const candles = price.addCandlestickSeries({
+    upColor: CHART_COLORS.up, downColor: CHART_COLORS.down, borderVisible: false,
+    wickUpColor: CHART_COLORS.up, wickDownColor: CHART_COLORS.down,
+  });
+  const rsiLine = rsiChart.addLineSeries({ color: CHART_COLORS.rsi, lineWidth: 2 });
+  const maLine = rsiChart.addLineSeries({ color: CHART_COLORS.ma, lineWidth: 1 });
+  const rsiRange = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
+  rsiLine.applyOptions({ autoscaleInfoProvider: rsiRange });
+  maLine.applyOptions({ autoscaleInfoProvider: rsiRange });
+  rsiChart.priceScale('right').applyOptions({ scaleMargins: { top: 0.06, bottom: 0.06 } });
+  for (const [level, color] of [[data.params.Low, CHART_COLORS.up], [50, 'rgba(120,123,134,0.5)'], [data.params.High, CHART_COLORS.down]]) {
+    rsiLine.createPriceLine({ price: level, color, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: '' });
   }
-  const line = (key, color, width) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    let started = false;
-    pts.forEach((pt, i) => {
-      if (pt[key] == null) return;
-      started ? ctx.lineTo(x(i), ry(pt[key])) : ctx.moveTo(x(i), ry(pt[key]));
-      started = true;
+  const diffSeries = diffChart.addBaselineSeries({
+    baseValue: { type: 'price', price: 0 },
+    topLineColor: 'rgba(38, 166, 154, 1)',
+    topFillColor1: 'rgba(38, 166, 154, 0.28)',
+    topFillColor2: 'rgba(38, 166, 154, 0.05)',
+    bottomLineColor: 'rgba(239, 83, 80, 1)',
+    bottomFillColor1: 'rgba(239, 83, 80, 0.05)',
+    bottomFillColor2: 'rgba(239, 83, 80, 0.28)',
+    lineWidth: 2,
+  });
+
+  const panesList = [price, rsiChart, diffChart];
+  const seriesFor = new Map([[price, candles], [rsiChart, rsiLine], [diffChart, diffSeries]]);
+  let syncing = false;
+  for (const c of panesList) {
+    c.timeScale().subscribeVisibleLogicalRangeChange(range => {
+      if (syncing || !range) return;
+      syncing = true;
+      for (const other of panesList) if (other !== c) other.timeScale().setVisibleLogicalRange(range);
+      syncing = false;
     });
-    ctx.stroke();
+  }
+
+  const entry = { el, panes: panesList, candles, rsiLine, maLine, diffSeries, points: [], byTime: new Map(), loadedAt: 0 };
+  const legend = el.querySelector('[data-legend]');
+  entry.showLegend = t => {
+    const pt = entry.byTime.get(t) ?? entry.points[entry.points.length - 1];
+    if (!pt) { legend.textContent = ''; return; }
+    const dp = pricePrecision(pt.close);
+    const chg = pt.open ? (pt.close / pt.open - 1) * 100 : null;
+    const diff = pt.rsi != null && pt.rsiMa != null ? pt.rsi - pt.rsiMa : null;
+    legend.innerHTML = `<b>${escapeHtml(fmtWhen(pt.time))}</b>
+      <span>O <b>${pt.open.toFixed(dp)}</b></span><span>H <b>${pt.high.toFixed(dp)}</b></span>
+      <span>L <b>${pt.low.toFixed(dp)}</b></span><span>C <b>${pt.close.toFixed(dp)}</b></span>
+      ${chg == null ? '' : `<span class="${chg >= 0 ? 'pos' : 'neg'}">${fmt(chg, 2, true)}%</span>`}
+      <span style="color:${CHART_COLORS.rsi}">RSI <b>${fmt(pt.rsi)}</b></span>
+      <span style="color:${CHART_COLORS.ma}">MA <b>${fmt(pt.rsiMa)}</b></span>
+      <span class="${diff == null ? '' : diff >= 0 ? 'pos' : 'neg'}">RSI − MA <b>${fmt(diff, 1, true)}</b></span>`;
   };
-  line('rsiMa', css.getPropertyValue('--warn'), 1.2);
-  line('rsi', css.getPropertyValue('--text'), 1.5);
-  ctx.fillStyle = css.getPropertyValue('--muted');
-  ctx.font = '11px sans-serif';
-  ctx.fillText(`Price (last ${pts.length} × ${tab === 'stocks' ? 'day' : '4h'})`, 8, 12);
-  ctx.fillText(`RSI ${p.Period} (white) · MA ${p.MAPeriod} (amber) · ${p.Low}/${p.High}`, 8, rsiTop + 10);
+  for (const c of panesList) {
+    c.subscribeCrosshairMove(param => {
+      if (syncing) return;
+      syncing = true;
+      const t = param.time;
+      for (const other of panesList) {
+        if (other === c) continue;
+        const pt = t != null ? entry.byTime.get(t) : null;
+        if (!pt) { other.clearCrosshairPosition(); continue; }
+        const v = other === price ? pt.close : other === rsiChart ? pt.rsi : (pt.rsi != null && pt.rsiMa != null ? pt.rsi - pt.rsiMa : null);
+        if (v == null) other.clearCrosshairPosition();
+        else other.setCrosshairPosition(v, t, seriesFor.get(other));
+      }
+      syncing = false;
+      entry.showLegend(t);
+    });
+  }
+  return entry;
+}
+
+async function loadChart(key, entry, name) {
+  const want = tab;
+  entry.loadedAt = Date.now();
+  const status = entry.el.querySelector('.chart-status');
+  try {
+    const resp = await fetch(`${TABS[want].url}?detail=${encodeURIComponent(name)}`);
+    if (!resp.ok) throw new Error(await resp.text());
+    const asset = (await resp.json()).assets?.[0];
+    if (charts.get(key) !== entry) return;
+    const shift = tzOffset();
+    const pts = (asset?.history || []).map(p => ({ ...p, time: p.time + shift }));
+    const first = entry.points.length === 0;
+    entry.points = pts;
+    entry.byTime = new Map(pts.map(p => [p.time, p]));
+    const dp = pricePrecision(pts[pts.length - 1]?.close);
+    entry.candles.applyOptions({ priceFormat: { type: 'price', precision: dp, minMove: Math.pow(10, -dp) } });
+    entry.candles.setData(pts.map(p => ({ time: p.time, open: p.open, high: p.high, low: p.low, close: p.close })));
+    const line = f => pts.map(p => {
+      const v = f(p);
+      return v == null ? { time: p.time } : { time: p.time, value: v };
+    });
+    entry.rsiLine.setData(line(p => p.rsi));
+    entry.maLine.setData(line(p => p.rsiMa));
+    entry.diffSeries.setData(line(p => (p.rsi != null && p.rsiMa != null ? p.rsi - p.rsiMa : null)));
+    if (first && pts.length) {
+      const span = Math.min(pts.length, want === 'perps' ? 120 : 180);
+      for (const c of entry.panes) c.timeScale().setVisibleLogicalRange({ from: pts.length - span, to: pts.length + 2 });
+    }
+    entry.showLegend(null);
+    status.textContent = `${pts.length} ${want === 'stocks' ? 'daily bars' : '4h candles'} · drag to pan, use the time axis to zoom`;
+  } catch (err) {
+    status.textContent = `Chart error: ${err.message}`;
+  }
+}
+
+function mountChart(slot, name) {
+  const key = `${tab}|${name}`;
+  let entry = charts.get(key);
+  if (!entry) {
+    entry = buildChart(name);
+    charts.set(key, entry);
+  }
+  slot.appendChild(entry.el);
+  if (!entry.loadedAt || Date.now() - entry.loadedAt > 55000) loadChart(key, entry, name);
+}
+
+function destroyChart(key) {
+  const entry = charts.get(key);
+  if (!entry) return;
+  for (const c of entry.panes) c.remove();
+  entry.el.remove();
+  charts.delete(key);
 }
 
 rowsEl.addEventListener('click', e => {
