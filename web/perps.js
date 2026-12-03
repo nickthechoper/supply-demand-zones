@@ -19,6 +19,25 @@ const headingEl = document.getElementById('heading');
 const signalHeadEl = document.getElementById('signal-head');
 
 let tab = TABS[load(TAB_KEY, 'perps')] ? load(TAB_KEY, 'perps') : 'perps';
+let view = load('perps.view', 'signals') === 'backtest' ? 'backtest' : 'signals';
+const backtestTabEl = document.getElementById('backtest-tab');
+
+function showView(next) {
+  view = next;
+  save('perps.view', view);
+  document.getElementById('signals-view').classList.toggle('hidden', view !== 'signals');
+  document.getElementById('backtest-view').classList.toggle('hidden', view !== 'backtest');
+  document.querySelector('.title-row .filters').classList.toggle('hidden', view !== 'signals');
+  summaryEl.classList.toggle('hidden', view !== 'signals');
+  backtestTabEl.setAttribute('aria-selected', String(view === 'backtest'));
+  for (const b of tabButtons) b.setAttribute('aria-selected', String(view === 'signals' && b.dataset.tab === tab));
+  if (view === 'backtest') {
+    headingEl.textContent = 'Backtest · P&L from past signals';
+    window.openBacktest?.();
+  } else {
+    if (view === 'signals') headingEl.textContent = TABS[tab].heading;
+  }
+}
 let cache = {};
 let data = { assets: [], params: {}, moveLabels: [] };
 let sortKey = 'rank';
@@ -137,7 +156,7 @@ function render() {
   for (const b of document.querySelectorAll('[data-move]')) b.textContent = data.moveLabels?.[+b.dataset.move] ?? '';
   for (const el of document.querySelectorAll('.funding-col')) el.classList.toggle('off', tab !== 'perps');
   for (const b of tabButtons) {
-    b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+    b.setAttribute('aria-selected', String(view === 'signals' && b.dataset.tab === tab));
     const c = cache[b.dataset.tab];
     document.getElementById(`count-${b.dataset.tab}`).textContent = c ? `(${c.assets.length})` : '';
   }
@@ -381,6 +400,7 @@ searchEl.addEventListener('input', render);
 
 for (const b of tabButtons) {
   b.addEventListener('click', () => {
+    if (view !== 'signals') showView('signals');
     if (b.dataset.tab === tab) return;
     tab = b.dataset.tab;
     save(TAB_KEY, tab);
@@ -436,5 +456,8 @@ async function refresh() {
   }
 }
 
+backtestTabEl.addEventListener('click', () => showView('backtest'));
+
 refresh();
 setInterval(refresh, 60000);
+window.addEventListener('DOMContentLoaded', () => showView(view));

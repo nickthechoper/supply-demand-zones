@@ -40,9 +40,10 @@ type Config struct {
 }
 
 type Server struct {
-	store    *store.Store
-	config   Config
-	stockRSI stockRSICache
+	store     *store.Store
+	config    Config
+	stockRSI  stockRSICache
+	backtests backtestCache
 }
 
 func New(st *store.Store, cfg Config) *Server {
@@ -117,6 +118,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/us-flows", s.handleUSFlows)
 	mux.HandleFunc("/api/perps", s.handlePerps)
 	mux.HandleFunc("/api/rsi/stocks", s.handleStocksRSI)
+	mux.HandleFunc("/api/backtest", s.handleBacktest)
 	files := http.FileServer(http.Dir(s.config.WebDir))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {

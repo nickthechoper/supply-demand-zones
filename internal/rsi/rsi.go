@@ -117,7 +117,14 @@ type Signal struct {
 
 func Evaluate(closes []float64, p Params) Signal {
 	r := Compute(closes, p.Period)
-	ma := SMA(r, p.MAPeriod)
+	return evaluate(closes, r, SMA(r, p.MAPeriod), p)
+}
+
+func At(closes, r, ma []float64, i int, p Params) Signal {
+	return evaluate(closes[:i+1], r[:i+1], ma[:i+1], p)
+}
+
+func evaluate(closes, r, ma []float64, p Params) Signal {
 	n := len(closes)
 	if n < 2 || math.IsNaN(ma[n-1]) || math.IsNaN(ma[n-2]) {
 		nan := math.NaN()
