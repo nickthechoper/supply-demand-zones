@@ -51,6 +51,7 @@ Zones are recomputed from the stored bars on every request, so changing `-lookba
 | `feed.html` | Latest insider trades across the market, served from a daily-refreshed 30-day dataset saved in SQLite. |
 | `steady.html` | Steady climbers: stocks with a smooth two-year uptrend and shallow drawdowns, with a toggle to filter to the steadiest. |
 | `japan.html` | Japanese and US portfolio-investment flows by region and country, from BoJ and Treasury TIC data. |
+| `perps.html` | Every Polymarket perp on 4h candles, with RSI, its moving average, the gap between them, recent moves and a long/short recommendation. Click a row for a price and RSI chart; star assets to filter them. |
 
 ## Alerts
 
@@ -59,6 +60,8 @@ Email alerts switch on when SMTP is configured. Without it, the dashboard still 
 - **Demand zone alerts**: sent when a tracked stock enters the deep part of its demand zone.
 - **Bond yield alerts**: sent when a company's headline bond yield moves by `-alert-bond-sigma` times its typical move (3x by default, and at least `-alert-bond-min-bp` basis points) over 1 or 5 trading days. Set sigma to `0` to turn these off.
 
+- **Perps alerts**: one email per new 4h LONG or SHORT setup on Polymarket perps (see below). Add `-perps-alert-watch` to also be told when RSI first reaches an extreme.
+
 Configure SMTP with `config/mail.json` (git-ignored):
 
 ```json
@@ -66,6 +69,20 @@ Configure SMTP with `config/mail.json` (git-ignored):
 ```
 
 Flags (`-alert-smtp-host`, `-alert-smtp-user`, `-alert-to`, `-alert-cc`, `-alert-bcc` and so on) override the file, and the `ALERT_SMTP_PASSWORD` environment variable overrides the password. With no `-alert-to`, alerts go to the sender address.
+
+## Perps RSI signals
+
+The perps watcher loads 4h candles for every Polymarket perp every `-perps-refresh` (10 minutes), computes RSI (`-perps-rsi-period`, 14) and a simple moving average of RSI (`-perps-rsi-ma`, 14), and labels each asset:
+
+| Signal | Rule |
+| --- | --- |
+| **LONG** | RSI touched `-perps-rsi-low` (17) or lower within the last `-perps-window` candles (6 = 24h), and RSI is now rising and turning up against its MA. |
+| **SHORT** | RSI touched `-perps-rsi-high` (83) or higher within the window, and RSI is now falling and rolling over against its MA. |
+| Oversold / Overbought, wait for turn | RSI is at the extreme but still moving with the trend. |
+| Lean long / Lean short | RSI just crossed its MA below / above 50. |
+| Neutral | None of the above. |
+
+The signal column and the emails use closed candles only; the Live column includes the forming candle at the current mark price. An alert fires once per setup and re-arms when the asset leaves it. Limit the watch list with `-perps-symbols BTC,ETH,NVDA`, or turn it off with `-perps=false`.
 
 ## Data sources
 
@@ -76,6 +93,7 @@ Flags (`-alert-smtp-host`, `-alert-smtp-user`, `-alert-to`, `-alert-cc`, `-alert
 | Corporate bond trades | FINRA |
 | Japan balance-of-payments portfolio flows | Bank of Japan |
 | US cross-border securities holdings | US Treasury TIC |
+| Perpetual futures prices and 4h candles | Polymarket perps public API |
 
 All of it is public data fetched at a polite pace (`-fetch-pacing`, one second by default) and cached locally.
 

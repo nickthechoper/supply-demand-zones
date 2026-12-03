@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Perps RSI — Supply &amp; Demand Dashboard</title>
+<style>
+  :root {
+    --bg: #0e1117;
+    --panel: #161b22;
+    --panel-2: #1c222b;
+    --border: #2a3038;
+    --text: #e6e6e6;
+    --muted: #9aa4af;
+    --faint: #6b7580;
+    --supply: #2157f3;
+    --accent: #6f96ff;
+    --pos: #4fd1c5;
+    --neg: #ef8b88;
+    --warn: #e5b45a;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 28px;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html { scrollbar-gutter: stable; }
+  body {
+    margin: 0;
+    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    background: var(--bg);
+    color: var(--text);
+  }
+  a { color: inherit; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  .hidden { display: none !important; }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: 68px;
+    padding: 0 var(--space-6);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header .page-nav { display: flex; gap: var(--space-3); margin-left: auto; flex-shrink: 0; }
+  header .nav-link {
+    line-height: 18px;
+    white-space: nowrap;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 13px;
+    border: 1px solid var(--border);
+    padding: var(--space-2) var(--space-4);
+    border-radius: 8px;
+  }
+  header .nav-link:hover { border-color: var(--supply); }
+  header .nav-link[aria-current="page"] { background: var(--supply); border-color: var(--supply); color: #fff; cursor: default; user-select: none; }
+
+  main { max-width: 1280px; margin: 0 auto; padding: var(--space-5) var(--space-6) var(--space-6); }
+
+  .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-4); }
+  .title-row h2 { margin: 0; font-size: 22px; }
+  .title-row .summary { color: var(--muted); font-size: 13px; }
+  .filters { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .filters button, .filters input {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .filters button { cursor: pointer; }
+  .filters button:hover { border-color: var(--supply); }
+  .filters button[aria-pressed="true"] { background: var(--supply); border-color: var(--supply); color: #fff; font-weight: 600; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); cursor: pointer; }
+  .card:hover { border-color: var(--supply); }
+  .card.long { border-left: 4px solid var(--pos); }
+  .card.short { border-left: 4px solid var(--neg); }
+  .card .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .card .nm { font-weight: 700; font-size: 16px; }
+  .card .why { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px var(--space-3); text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th.num { text-align: right; }
+  tbody tr.row { cursor: pointer; }
+  tbody tr.row:hover { background: var(--panel-2); }
+  tbody tr.detail td { background: var(--panel-2); white-space: normal; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; user-select: none; }
+  th button { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+  th button:hover { color: var(--text); }
+  th[aria-sort="ascending"] button::after { content: " ▲"; font-size: 10px; }
+  th[aria-sort="descending"] button::after { content: " ▼"; font-size: 10px; }
+  .pos { color: var(--pos); }
+  .neg { color: var(--neg); }
+  .warn { color: var(--warn); }
+  .muted { color: var(--muted); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); }
+  .badge.long { background: rgba(79, 209, 197, .15); color: var(--pos); border-color: var(--pos); }
+  .badge.short { background: rgba(239, 139, 136, .15); color: var(--neg); border-color: var(--neg); }
+  .badge.watch-long, .badge.lean-long { color: var(--pos); }
+  .badge.watch-short, .badge.lean-short { color: var(--neg); }
+  .badge.neutral, .badge.insufficient { color: var(--faint); }
+  .star { background: none; border: 0; cursor: pointer; color: var(--faint); font-size: 15px; padding: 0 4px 0 0; }
+  .star[aria-pressed="true"] { color: var(--warn); }
+  .rsi-bar { position: relative; display: inline-block; width: 90px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; margin-left: 6px; }
+  .rsi-bar i { position: absolute; top: -2px; width: 3px; height: 12px; background: var(--text); border-radius: 1px; }
+  .rsi-bar .lo, .rsi-bar .hi { position: absolute; top: 0; height: 8px; }
+  .rsi-bar .lo { left: 0; background: rgba(79, 209, 197, .45); border-radius: 4px 0 0 4px; }
+  .rsi-bar .hi { right: 0; background: rgba(239, 139, 136, .45); border-radius: 0 4px 4px 0; }
+  canvas { width: 100%; height: 220px; display: block; }
+  .empty { padding: var(--space-6); color: var(--muted); text-align: center; }
+  .foot { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); color: var(--faint); font-size: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Supply &amp; Demand Dashboard</h1>
+    <nav class="page-nav">
+      <a class="nav-link" href="list.html">List view</a>
+      <a class="nav-link" href="chart.html">Chart view</a>
+      <a class="nav-link" href="insider.html">Insider trades</a>
+      <a class="nav-link" href="feed.html">Insider feed</a>
+      <a class="nav-link" href="steady.html">Steady climbers</a>
+      <a class="nav-link" href="japan.html">Bond flows</a>
+      <a class="nav-link" aria-current="page">Perps</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="title-row">
+      <h2>Polymarket perps · 4h RSI</h2>
+      <span class="summary" id="summary"></span>
+      <div class="filters">
+        <input id="search" type="search" placeholder="Filter assets" aria-label="Filter assets" />
+        <button type="button" data-filter="signals" aria-pressed="false">Signals only</button>
+        <button type="button" data-filter="starred" aria-pressed="false">Starred</button>
+      </div>
+    </div>
+
+    <div class="cards" id="cards"></div>
+
+    <div class="panel">
+      <table>
+        <thead>
+          <tr>
+            <th data-key="name" aria-sort="none"><button type="button">Asset</button></th>
+            <th data-key="rank" aria-sort="descending"><button type="button">Signal (closed 4h)</button></th>
+            <th data-key="live" aria-sort="none"><button type="button">Live</button></th>
+            <th class="num" data-key="price" aria-sort="none"><button type="button">Price</button></th>
+            <th class="num" data-key="rsi" aria-sort="none"><button type="button">RSI</button></th>
+            <th class="num" data-key="rsiMa" aria-sort="none"><button type="button">RSI MA</button></th>
+            <th class="num" data-key="diff" aria-sort="none"><button type="button">RSI − MA</button></th>
+            <th class="num" data-key="change4h" aria-sort="none"><button type="button">4h</button></th>
+            <th class="num" data-key="change24h" aria-sort="none"><button type="button">24h</button></th>
+            <th class="num" data-key="change7d" aria-sort="none"><button type="button">7d</button></th>
+            <th class="num" data-key="funding" aria-sort="none"><button type="button">Funding/h</button></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty hidden" id="empty">No assets match.</div>
+      <div class="foot" id="foot"></div>
+    </div>
+  </main>
+  <script src="perps.js"></script>
+</body>
+</html>
