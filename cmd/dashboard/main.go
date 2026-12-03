@@ -66,6 +66,7 @@ func main() {
 	perpsMAPeriod := flag.Int("perps-rsi-ma", 14, "length of the simple moving average of RSI")
 	perpsWindow := flag.Int("perps-window", 6, "4h candles back an RSI extreme still counts once RSI turns (6 = 24h)")
 	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
+	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
 	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")
 	flag.Parse()
 
@@ -208,6 +209,8 @@ func main() {
 				Low:      *perpsLow,
 				High:     *perpsHigh,
 				Window:   *perpsWindow,
+				Moves:    [3]int{1, 6, 42},
+				Unit:     "4h candles",
 			},
 			Symbols:  splitList(*perpsSymbols),
 			Refresh:  *perpsRefresh,
@@ -240,6 +243,15 @@ func main() {
 		Peers:        defaultPeers,
 		DeepDemand:   *alertDepth,
 		Perps:        perpsWatcher,
+		StockRSI: rsi.Params{
+			Period:   *perpsRSIPeriod,
+			MAPeriod: *perpsMAPeriod,
+			Low:      *perpsLow,
+			High:     *perpsHigh,
+			Window:   *stocksWindow,
+			Moves:    [3]int{1, 5, 21},
+			Unit:     "days",
+		},
 	})
 
 	httpServer := &http.Server{

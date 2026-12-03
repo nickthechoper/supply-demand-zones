@@ -82,6 +82,12 @@
   .filters button:hover { border-color: var(--supply); }
   .filters button[aria-pressed="true"] { background: var(--supply); border-color: var(--supply); color: #fff; font-weight: 600; }
 
+  .tabs { display: flex; gap: var(--space-2); margin-bottom: var(--space-4); border-bottom: 1px solid var(--border); }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: var(--space-2) var(--space-3); cursor: pointer; color: var(--muted); font-weight: 600; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--supply); }
+  .tabs .count { font-weight: 400; color: var(--faint); margin-left: 4px; }
+  .funding-col.off { display: none; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); cursor: pointer; }
   .card:hover { border-color: var(--supply); }
@@ -141,13 +147,18 @@
 
   <main>
     <div class="title-row">
-      <h2>Polymarket perps · 4h RSI</h2>
+      <h2 id="heading">RSI signals</h2>
       <span class="summary" id="summary"></span>
       <div class="filters">
         <input id="search" type="search" placeholder="Filter assets" aria-label="Filter assets" />
         <button type="button" data-filter="signals" aria-pressed="false">Signals only</button>
         <button type="button" data-filter="starred" aria-pressed="false">Starred</button>
       </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="perps" aria-selected="true">Polymarket perps · 4h<span class="count" id="count-perps"></span></button>
+      <button type="button" role="tab" data-tab="stocks" aria-selected="false">Your stocks · daily<span class="count" id="count-stocks"></span></button>
     </div>
 
     <div class="cards" id="cards"></div>
@@ -157,16 +168,16 @@
         <thead>
           <tr>
             <th data-key="name" aria-sort="none"><button type="button">Asset</button></th>
-            <th data-key="rank" aria-sort="descending"><button type="button">Signal (closed 4h)</button></th>
+            <th data-key="rank" aria-sort="descending"><button type="button" id="signal-head">Signal (closed)</button></th>
             <th data-key="live" aria-sort="none"><button type="button">Live</button></th>
             <th class="num" data-key="price" aria-sort="none"><button type="button">Price</button></th>
             <th class="num" data-key="rsi" aria-sort="none"><button type="button">RSI</button></th>
             <th class="num" data-key="rsiMa" aria-sort="none"><button type="button">RSI MA</button></th>
             <th class="num" data-key="diff" aria-sort="none"><button type="button">RSI − MA</button></th>
-            <th class="num" data-key="change4h" aria-sort="none"><button type="button">4h</button></th>
-            <th class="num" data-key="change24h" aria-sort="none"><button type="button">24h</button></th>
-            <th class="num" data-key="change7d" aria-sort="none"><button type="button">7d</button></th>
-            <th class="num" data-key="funding" aria-sort="none"><button type="button">Funding/h</button></th>
+            <th class="num" data-key="move0" aria-sort="none"><button type="button" data-move="0">4h</button></th>
+            <th class="num" data-key="move1" aria-sort="none"><button type="button" data-move="1">24h</button></th>
+            <th class="num" data-key="move2" aria-sort="none"><button type="button" data-move="2">7d</button></th>
+            <th class="num funding-col" data-key="funding" aria-sort="none"><button type="button">Funding/h</button></th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>

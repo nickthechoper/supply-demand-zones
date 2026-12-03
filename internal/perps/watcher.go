@@ -158,29 +158,22 @@ func (w *Watcher) refresh(ctx context.Context) {
 
 func Evaluate(a Asset, candles []Candle, p rsi.Params, now time.Time) Asset {
 	a.Candles = candles
-	closed := candles
-	for len(closed) > 0 && closed[len(closed)-1].Time.Add(Interval).After(now) {
-		closed = closed[:len(closed)-1]
+	closedCount := len(candles)
+	for closedCount > 0 && candles[closedCount-1].Time.Add(Interval).After(now) {
+		closedCount--
 	}
-	closes := make([]float64, len(closed))
-	for i, c := range closed {
+	closes := make([]float64, len(candles))
+	for i, c := range candles {
 		closes[i] = c.Close
 	}
-	a.Closed = rsi.Evaluate(closes, p)
-	if len(closed) > 0 {
-		a.LastClosed = closed[len(closed)-1].Time
+	if closedCount < len(closes) && a.Price > 0 {
+		closes[len(closes)-1] = a.Price
 	}
-
-	live := closes
-	if len(candles) > len(closed) {
-		live = append(slices.Clone(closes), candles[len(candles)-1].Close)
+	if closedCount > 0 {
+		a.LastClosed = candles[closedCount-1].Time
 	}
-	if a.Price > 0 && len(live) > 0 && len(candles) > len(closed) {
-		live[len(live)-1] = a.Price
-	}
-	a.Live = rsi.Evaluate(live, p)
-	a.RSI = rsi.Compute(live, p.Period)
-	a.RSIMA = rsi.SMA(a.RSI, p.MAPeriod)
+	series := rsi.EvaluateSeries(closes, closedCount, p)
+	a.Closed, a.Live, a.RSI, a.RSIMA = series.Closed, series.Live, series.RSI, series.RSIMA
 	if a.Price == 0 && len(candles) > 0 {
 		a.Price = candles[len(candles)-1].Close
 	}
