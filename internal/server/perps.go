@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	perpHistoryPoints = 60
 	stockRSIBars      = 300
 	stockSessionAfter = 7 * time.Hour
 	stockRSICacheTTL  = 2 * time.Minute
@@ -39,6 +38,9 @@ type perpSignalDTO struct {
 
 type perpPointDTO struct {
 	Time  int64    `json:"time"`
+	Open  float64  `json:"open"`
+	High  float64  `json:"high"`
+	Low   float64  `json:"low"`
 	Close float64  `json:"close"`
 	RSI   *float64 `json:"rsi"`
 	RSIMA *float64 `json:"rsiMa"`
@@ -56,7 +58,7 @@ type perpAssetDTO struct {
 	LastClosed  *int64         `json:"lastClosed"`
 	Closed      perpSignalDTO  `json:"closed"`
 	Live        perpSignalDTO  `json:"live"`
-	History     []perpPointDTO `json:"history"`
+	History     []perpPointDTO `json:"history,omitempty"`
 	Error       string         `json:"error,omitempty"`
 }
 
@@ -100,12 +102,25 @@ func unixPtr(t time.Time) *int64 {
 	return &v
 }
 
-func historyPoints(times []time.Time, closes, r, ma []float64) []perpPointDTO {
+type ohlc struct {
+	time                   time.Time
+	open, high, low, close float64
+}
+
+func historyPoints(bars []ohlc, r, ma []float64, limit int) []perpPointDTO {
 	var out []perpPointDTO
-	for i := max(len(times)-perpHistoryPoints, 0); i < len(times) && i < len(r); i++ {
+	start := 0
+	if limit > 0 {
+		start = max(len(bars)-limit, 0)
+	}
+	for i := start; i < len(bars) && i < len(r); i++ {
+		b := bars[i]
 		out = append(out, perpPointDTO{
-			Time:  times[i].Unix(),
-			Close: closes[i],
+			Time:  b.time.Unix(),
+			Open:  b.open,
+			High:  b.high,
+			Low:   b.low,
+			Close: b.close,
 			RSI:   perps.Finite(r[i]),
 			RSIMA: perps.Finite(ma[i]),
 		})
@@ -126,6 +141,7 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.config.Perps.Snapshot()
+	detail := r.URL.Query().Get("detail")
 	resp := perpsResponse{
 		UpdatedAt:  unixPtr(snap.UpdatedAt),
 		Params:     snap.Params,
@@ -134,12 +150,10 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 		Assets:     make([]perpAssetDTO, 0, len(snap.Assets)),
 	}
 	for _, a := range snap.Assets {
-		times := make([]time.Time, len(a.Candles))
-		closes := make([]float64, len(a.Candles))
-		for i, c := range a.Candles {
-			times[i], closes[i] = c.Time, c.Close
+		if detail != "" && !strings.EqualFold(detail, a.Name()) {
+			continue
 		}
-		resp.Assets = append(resp.Assets, perpAssetDTO{
+		dto := perpAssetDTO{
 			ID:          a.ID,
 			Name:        a.Name(),
 			Category:    a.Category,
@@ -150,9 +164,21 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 			LastClosed:  unixPtr(a.LastClosed),
 			Closed:      perpSignal(a.Closed),
 			Live:        perpSignal(a.Live),
-			History:     historyPoints(times, closes, a.RSI, a.RSIMA),
 			Error:       a.Err,
-		})
+		}
+		if detail != "" {
+			bars := make([]ohlc, len(a.Candles))
+			for i, c := range a.Candles {
+				bars[i] = ohlc{c.Time, c.Open, c.High, c.Low, c.Close}
+			}
+			if n := len(bars); n > 0 && a.Price > 0 && a.Candles[n-1].Time.Add(perps.Interval).After(time.Now()) {
+				bars[n-1].close = a.Price
+				bars[n-1].high = max(bars[n-1].high, a.Price)
+				bars[n-1].low = min(bars[n-1].low, a.Price)
+			}
+			dto.History = historyPoints(bars, a.RSI, a.RSIMA, 0)
+		}
+		resp.Assets = append(resp.Assets, dto)
 	}
 	writeJSON(w, "/api/perps", resp)
 }
@@ -184,7 +210,52 @@ func StockSignal(bars []yahoo.Bar, p rsi.Params, now time.Time) (rsi.Series, int
 	return rsi.EvaluateSeries(closes, closedCount, p), closedCount
 }
 
+func (s *Server) stockAsset(symbol, name string, now time.Time, full bool) (perpAssetDTO, error) {
+	bars, err := s.store.LatestBars(symbol, stockRSIBars)
+	if err != nil {
+		return perpAssetDTO{}, err
+	}
+	series, closedCount := StockSignal(bars, s.config.StockRSI, now)
+	dto := perpAssetDTO{
+		Name:     symbol,
+		Title:    name,
+		Category: "stock",
+		Candles:  len(bars),
+		Closed:   perpSignal(series.Closed),
+		Live:     perpSignal(series.Live),
+	}
+	if len(bars) > 0 {
+		dto.Price = bars[len(bars)-1].Close
+	}
+	if closedCount > 0 {
+		dto.LastClosed = unixPtr(bars[closedCount-1].Time)
+	}
+	if full {
+		points := make([]ohlc, len(bars))
+		for i, b := range bars {
+			points[i] = ohlc{b.Time, b.Open, b.High, b.Low, b.Close}
+		}
+		dto.History = historyPoints(points, series.RSI, series.RSIMA, 0)
+	}
+	return dto, nil
+}
+
 func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {
+	if detail := r.URL.Query().Get("detail"); detail != "" {
+		name, err := s.store.SymbolName(detail)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		dto, err := s.stockAsset(detail, name, time.Now(), true)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, "/api/rsi/stocks", perpsResponse{Params: s.config.StockRSI, MoveLabels: stockMoveLabels, Assets: []perpAssetDTO{dto}})
+		return
+	}
+
 	s.stockRSI.mu.Lock()
 	defer s.stockRSI.mu.Unlock()
 	if time.Since(s.stockRSI.builtAt) < stockRSICacheTTL && r.URL.Query().Get("fresh") == "" {
@@ -199,10 +270,9 @@ func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {
 	}
 	onPerps := s.perpNames()
 	now := time.Now()
-	p := s.config.StockRSI
 	resp := perpsResponse{
 		UpdatedAt:  unixPtr(now),
-		Params:     p,
+		Params:     s.config.StockRSI,
 		MoveLabels: stockMoveLabels,
 		Assets:     make([]perpAssetDTO, 0, len(infos)),
 	}
@@ -211,31 +281,10 @@ func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {
 			resp.Excluded = append(resp.Excluded, info.Symbol)
 			continue
 		}
-		bars, err := s.store.LatestBars(info.Symbol, stockRSIBars)
+		dto, err := s.stockAsset(info.Symbol, info.Name, now, false)
 		if err != nil {
 			log.Printf("stocks rsi: loading bars for %s: %v", info.Symbol, err)
 			continue
-		}
-		series, closedCount := StockSignal(bars, p, now)
-		times := make([]time.Time, len(bars))
-		closes := make([]float64, len(bars))
-		for i, b := range bars {
-			times[i], closes[i] = b.Time, b.Close
-		}
-		dto := perpAssetDTO{
-			Name:     info.Symbol,
-			Title:    info.Name,
-			Category: "stock",
-			Candles:  len(bars),
-			Closed:   perpSignal(series.Closed),
-			Live:     perpSignal(series.Live),
-			History:  historyPoints(times, closes, series.RSI, series.RSIMA),
-		}
-		if len(bars) > 0 {
-			dto.Price = bars[len(bars)-1].Close
-		}
-		if closedCount > 0 {
-			dto.LastClosed = unixPtr(bars[closedCount-1].Time)
 		}
 		resp.Assets = append(resp.Assets, dto)
 	}
