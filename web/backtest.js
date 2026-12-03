@@ -28,6 +28,7 @@ let btChart = null;
 let btSeries = null;
 let btRequest = 0;
 let btStarted = false;
+const BT_REFRESH_MS = 5 * 60 * 1000;
 
 function btSettings() {
   return load(BT_KEY, { market: 'perps', hold: { perps: 6, stocks: 20 }, signal: { perps: 'long', stocks: 'rsi' }, single: true, stake: 100, fee: 0 });
@@ -106,7 +107,8 @@ function btEnsureChart() {
 function btRender(d) {
   const s = d.summary;
   const p = d.params;
-  const span = d.from && d.to ? `${btDate(d.from)} → ${btDate(d.to)}` : '';
+  const span = d.from && d.to ? `${btDate(d.from)} → ${btDate(d.to, d.market === 'perps')}` : '';
+  const ran = d.runAt ? `Run at ${new Date(d.runAt * 1000).toLocaleTimeString()}, refreshes every 5 minutes. ` : '';
   const unit = d.market === 'stocks' ? 'day' : '4h candle';
   const what = {
     long: `the closed-${unit} RSI signal switches to LONG (the same moments an alert email goes out)`,
@@ -119,7 +121,7 @@ function btRender(d) {
   const rsiNote = d.signal === 'demand' || d.signal === 'insider' ? '' : ` RSI ${p.Period}, MA ${p.MAPeriod}, levels ${p.Low}/${p.High}, extreme window ${p.Window}.`;
   const insiderNote = d.signal === 'insider' || d.signal === 'all' ? ' Insider filings only go back about two years.' : '';
   const overlap = d.single ? ' While a trade is open, new signals on the same asset are skipped.' : ' Signals that come while a trade is open on the same asset start extra, overlapping trades.';
-  btEls.note.textContent = `${d.assets} assets, ${span}. A trade opens at the close of every ${unit} where ${what}, and closes ${d.holdLabel} later at that ${unit}'s close.${overlap}${rsiNote}${insiderNote} $${d.stake} per trade, ${d.feePct}% fee per side, no slippage or funding. ${s.openTrades ? `${s.openTrades} recent trade(s) still inside the hold period are left out.` : ''} Past results do not predict future ones.`;
+  btEls.note.textContent = `${ran}${d.assets} assets, ${span}. A trade opens at the close of every ${unit} where ${what}, and closes ${d.holdLabel} later at that ${unit}'s close.${overlap}${rsiNote}${insiderNote} $${d.stake} per trade, ${d.feePct}% fee per side, no slippage or funding. ${s.openTrades ? `${s.openTrades} recent trade(s) still inside the hold period are left out.` : ''} Past results do not predict future ones.`;
   const allCard = btCard('All trades', s.all, `<dt>Max drawdown</dt><dd class="neg">${btMoney(-s.maxDrawdown)}</dd>`);
   if (d.market === 'perps') {
     btEls.stats.innerHTML = allCard + btCard('LONG signals', s.long) + (d.signal === 'both' ? btCard('SHORT signals', s.short) : '');
@@ -157,7 +159,7 @@ function btRender(d) {
   }).join('') : '<tr><td colspan="7" class="muted">No trades.</td></tr>';
 }
 
-async function btRun() {
+async function btRun(quiet) {
   const settings = btSettings();
   const market = btEls.market.value;
   const hold = +btEls.hold.value;
@@ -174,7 +176,7 @@ async function btRun() {
   save(BT_KEY, settings);
 
   const id = ++btRequest;
-  btEls.note.textContent = 'Running backtest…';
+  if (!quiet) btEls.note.textContent = 'Running backtest…';
   try {
     const resp = await fetch(`/api/backtest?market=${market}&signal=${signal}&single=${single ? 1 : 0}&hold=${hold}&stake=${stake}&fee=${fee}`);
     if (!resp.ok) throw new Error(await resp.text());
@@ -190,6 +192,10 @@ async function btRun() {
     if (id === btRequest) btEls.note.textContent = `Backtest error: ${err.message}`;
   }
 }
+
+setInterval(() => {
+  if (btStarted && !document.hidden && !document.getElementById('backtest-view').classList.contains('hidden')) btRun(true);
+}, BT_REFRESH_MS);
 
 window.openBacktest = () => {
   if (!btStarted) {
