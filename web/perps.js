@@ -74,7 +74,9 @@ function rsiClass(v) {
 function rsiBar(v) {
   if (v == null) return '';
   const p = data.params;
-  return `<span class="rsi-bar" aria-hidden="true"><span class="lo" style="width:${p.Low}%"></span><span class="hi" style="width:${100 - p.High}%"></span><i style="left:calc(${Math.min(Math.max(v, 0), 100)}% - 1px)"></i></span>`;
+  const pct = Math.min(Math.max(v, 0), 100);
+  const zone = v <= p.Low ? ' low' : v >= p.High ? ' high' : '';
+  return `<span class="rsi-bar" title="RSI ${v.toFixed(1)} of 100 · oversold at ${p.Low}, overbought at ${p.High}"><span class="fill${zone}" style="width:${pct}%"></span><span class="tick" style="left:${p.Low}%"></span><span class="tick" style="left:${p.High}%"></span></span>`;
 }
 
 function badge(sig) {

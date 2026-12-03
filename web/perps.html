@@ -121,11 +121,11 @@
   .badge.neutral, .badge.insufficient { color: var(--faint); }
   .star { background: none; border: 0; cursor: pointer; color: var(--faint); font-size: 15px; padding: 0 4px 0 0; }
   .star[aria-pressed="true"] { color: var(--warn); }
-  .rsi-bar { position: relative; display: inline-block; width: 90px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; margin-left: 6px; }
-  .rsi-bar i { position: absolute; top: -2px; width: 3px; height: 12px; background: var(--text); border-radius: 1px; }
-  .rsi-bar .lo, .rsi-bar .hi { position: absolute; top: 0; height: 8px; }
-  .rsi-bar .lo { left: 0; background: rgba(79, 209, 197, .45); border-radius: 4px 0 0 4px; }
-  .rsi-bar .hi { right: 0; background: rgba(239, 139, 136, .45); border-radius: 0 4px 4px 0; }
+  .rsi-bar { position: relative; display: inline-block; width: 90px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; margin-left: 6px; overflow: hidden; }
+  .rsi-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--muted); }
+  .rsi-bar .fill.low { background: var(--pos); }
+  .rsi-bar .fill.high { background: var(--neg); }
+  .rsi-bar .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--bg); }
   .chart-slot { margin: var(--space-2) 0; }
   .detail-chart { background: #0e1117; border: 1px solid var(--border); border-radius: 8px; padding: var(--space-2); }
   .detail-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); padding: 2px 4px 6px; font-variant-numeric: tabular-nums; }
