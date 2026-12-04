@@ -82,6 +82,43 @@ function flagBadges(row) {
   return row.flags.map(f => `<span class="flag-badge">${f}</span>`).join('');
 }
 
+let shortSpikePts = 10;
+
+function easternToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+}
+
+function shortVolCell(row) {
+  const s = row.short || {};
+  if (s.volumePct === undefined || s.volumePct === null) return '–';
+  const spike = s.volumeSpikePts;
+  const hot = spike !== undefined && spike !== null && spike >= shortSpikePts;
+  const title = `FINRA short volume share on ${s.volumeDate}` + (s.volumeBaseline != null ? `, 20-day average ${s.volumeBaseline.toFixed(1)}%` : '');
+  const sub = spike !== undefined && spike !== null ? `<span class="short-sub${hot ? ' short-spike' : ''}">${spike >= 0 ? '+' : ''}${spike.toFixed(1)}</span>` : '';
+  return `<a class="cell-link${hot ? ' short-spike' : ''}" href="chart.html?symbol=${encodeURIComponent(row.symbol)}#shorts" title="${escapeHtml(title)}">${s.volumePct.toFixed(1)}%</a>${sub}`;
+}
+
+function shortFloatCell(row) {
+  const s = row.short || {};
+  if (s.pctFloat === undefined || s.pctFloat === null) return '–';
+  const chg = s.sharesChangePct;
+  const title = `Short interest as of ${s.interestDate || 'the last report'}` + (chg != null ? `, ${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% shares short vs the prior month` : '');
+  const sub = chg != null ? `<span class="short-sub ${chg > 0 ? 'neg' : chg < 0 ? 'pos' : ''}">${chg >= 0 ? '+' : ''}${chg.toFixed(0)}%</span>` : '';
+  return `<span title="${escapeHtml(title)}">${s.pctFloat.toFixed(2)}%</span>${sub}`;
+}
+
+function shortSignalBadges(row) {
+  const s = row.short || {};
+  const out = [];
+  if (s.ssr && s.ssr.until >= easternToday()) {
+    out.push(`<span class="short-badge ssr" title="Fell 10% or more below the prior close on ${s.ssr.triggered}; short sales can only be made above the best bid through ${s.ssr.until} (Reg SHO Rule 201)">SSR</span>`);
+  }
+  if (s.trapped) {
+    out.push(`<a class="short-badge trapped" href="chart.html?symbol=${encodeURIComponent(row.symbol)}#shorts" title="${escapeHtml(`${s.trapped.date}: ${s.trapped.reason}`)}">Trapped shorts</a>`);
+  }
+  return out.length ? out.join('') : '–';
+}
+
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -263,6 +300,10 @@ const COLUMNS = [
   { id: 'upsidePct', label: 'Target Upside', tdClass: r => r.upsidePct >= 0 ? 'pos' : 'neg', cell: r => r.upsidePct === undefined || r.upsidePct === null ? '–' : `${r.upsidePct >= 0 ? '+' : ''}${fmt(r.upsidePct)}%` },
   { id: 'netOpenMarket', label: 'Net Open-Market (12M)', title: 'Open-market insider purchases minus sales over the last 12 months', tdClass: r => r.netOpenMarket ? pctClass(r.netOpenMarket) : '', cell: r => `<a class="cell-link" href="insider.html?symbol=${encodeURIComponent(r.symbol)}">${fmtNetUsd(r.netOpenMarket)}</a>` },
   { id: 'bondYieldPct', label: 'Bond Yield', title: "Highest yield to maturity among the company's straight (non-convertible) bonds traded in the last 14 days, from FINRA TRACE", tdClass: r => bondYieldClass(r.bondYieldPct), cell: r => bondYieldCell(r) },
+  { id: 'shortVolSpike', label: 'Short Vol', title: 'Share of the last day\'s FINRA-reported volume that was short sales, and points above its own 20-day average. Around 40–50% is normal market-making.', cell: r => shortVolCell(r) },
+  { id: 'shortPctFloat', label: 'Short Float', title: 'Shares sold short as a % of float, from the twice-monthly short interest report, with the change vs the prior month', cell: r => shortFloatCell(r) },
+  { id: 'daysToCover', label: 'Days to Cover', title: 'Shares short divided by average daily volume', cell: r => fmt(r.daysToCover) },
+  { id: 'shortSignals', label: 'Short Signals', sortable: false, cell: r => shortSignalBadges(r) },
   { id: 'flags', label: 'Flags', sortable: false, cell: r => flagBadges(r) },
   { id: 'note', label: 'Note', left: true, tdClass: () => 'note-cell', cell: r => noteCell(r) },
 ];
@@ -475,7 +516,13 @@ async function init() {
     return;
   }
   const data = await resp.json();
-  rows = data.rows || [];
+  rows = (data.rows || []).map(r => ({
+    ...r,
+    shortVolSpike: r.short?.volumeSpikePts ?? null,
+    shortPctFloat: r.short?.pctFloat ?? null,
+    daysToCover: r.short?.daysToCover ?? null,
+  }));
+  if (data.shortSpikePts) shortSpikePts = data.shortSpikePts;
   const count = key => rows.filter(r => r[key]).length;
   fillFilterOptions(themeFilterEl, (data.aiThemes || []).filter(t => rows.some(r => r.aiTheme === t)));
   fillFilterOptions(sectorFilterEl, [...new Set(rows.map(r => r.sector).filter(Boolean))].sort());

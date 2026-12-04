@@ -75,6 +75,8 @@ func main() {
 	stockAlerts := flag.Bool("stock-alerts", true, "email daily RSI LONG setups and insider cluster buys for tracked stocks")
 	stockAlertHold := flag.Int("stock-alert-hold", 20, "trading days the stock alert emails suggest holding (the backtested holding time)")
 	perpsAlertHold := flag.Duration("perps-alert-hold", 24*time.Hour, "after a perp alert, stay quiet on that perp for this long (the backtested holding time)")
+	shortHistory := flag.Int("short-history-days", 730, "calendar days of FINRA daily short volume to keep downloaded for tracked stocks (0 disables)")
+	shortSpike := flag.Float64("short-spike-pts", 10, "points above its own 20-day average a stock's short volume share must reach to count as a spike")
 	flag.Parse()
 
 	if err := os.MkdirAll(filepath.Dir(*logPath), 0o755); err != nil {
@@ -271,6 +273,10 @@ func main() {
 		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
 	}
 
+	if *shortHistory > 0 {
+		go supervise(ctx, "short volume sync", func() { worker.RunShortVolume(ctx, trackedSymbols, st, *shortHistory, 500*time.Millisecond) })
+	}
+
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
@@ -298,6 +304,7 @@ func main() {
 		DeepDemand:   *alertDepth,
 		Perps:        perpsWatcher,
 		StockRSI:     stockRSIParams,
+		ShortSpike:   *shortSpike,
 	})
 
 	httpServer := &http.Server{

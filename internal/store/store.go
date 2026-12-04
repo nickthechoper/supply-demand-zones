@@ -12,6 +12,7 @@ import (
 	"supplydemand/internal/finra"
 	"supplydemand/internal/openinsider"
 	"supplydemand/internal/perps"
+	"supplydemand/internal/shortvol"
 	"supplydemand/internal/yahoo"
 )
 
@@ -59,11 +60,17 @@ func Open(path string) (*Store, error) {
 		}
 	}
 
-	for _, col := range []string{"operating_margin_pct", "ps_ratio", "roic_pct"} {
+	for _, col := range []string{"operating_margin_pct", "ps_ratio", "roic_pct", "shares_short", "shares_short_prior", "short_pct_float", "short_ratio"} {
 		if _, err := db.Exec(fmt.Sprintf(`ALTER TABLE fundamentals ADD COLUMN %s REAL`, col)); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column name") {
 				return nil, fmt.Errorf("adding %s column to fundamentals table: %w", col, err)
 			}
+		}
+	}
+
+	if _, err := db.Exec(`ALTER TABLE fundamentals ADD COLUMN short_date TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column name") {
+			return nil, fmt.Errorf("adding short_date column to fundamentals table: %w", err)
 		}
 	}
 
@@ -215,6 +222,30 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("creating blobs table: %w", err)
 	}
 
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS short_volume (
+			symbol TEXT NOT NULL,
+			date   TEXT NOT NULL,
+			short  REAL NOT NULL,
+			exempt REAL NOT NULL,
+			total  REAL NOT NULL,
+			PRIMARY KEY (symbol, date)
+		)
+	`); err != nil {
+		return nil, fmt.Errorf("creating short_volume table: %w", err)
+	}
+
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS short_volume_days (
+			date       TEXT PRIMARY KEY,
+			found      INTEGER NOT NULL,
+			symbols    TEXT NOT NULL,
+			fetched_at INTEGER NOT NULL
+		)
+	`); err != nil {
+		return nil, fmt.Errorf("creating short_volume_days table: %w", err)
+	}
+
 	return &Store{db: db}, nil
 }
 
@@ -229,12 +260,6 @@ func (s *Store) UpsertBars(symbol string, bars []yahoo.Bar) error {
 	}
 	defer tx.Rollback()
 
-	// Yahoo reports the still-forming "today" bar under a timestamp that
-	// drifts with the last trade time, rather than the fixed session-open
-	// timestamp completed days get. A later refresh for that same calendar
-	// day then arrives under a different ts, so without this cleanup the
-	// ON CONFLICT upsert below would insert a second bar for the same day
-	// instead of replacing the first.
 	dedupeStmt, err := tx.Prepare(`DELETE FROM bars WHERE symbol = ? AND ts >= ? AND ts < ? AND ts != ?`)
 	if err != nil {
 		return err
@@ -310,9 +335,15 @@ func (s *Store) LatestBars(symbol string, limit int) ([]yahoo.Bar, error) {
 
 func (s *Store) SetFundamentals(symbol string, f yahoo.Fundamentals) error {
 	_, err := s.db.Exec(`
-		INSERT INTO fundamentals (symbol, pe_ratio, forward_pe_ratio, peg_ratio, ps_ratio, revenue_growth_pct, net_margin_pct, operating_margin_pct, roic_pct, fetched_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO fundamentals (symbol, pe_ratio, forward_pe_ratio, peg_ratio, ps_ratio, revenue_growth_pct, net_margin_pct, operating_margin_pct, roic_pct,
+			shares_short, shares_short_prior, short_pct_float, short_ratio, short_date, fetched_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(symbol) DO UPDATE SET
+			shares_short = excluded.shares_short,
+			shares_short_prior = excluded.shares_short_prior,
+			short_pct_float = excluded.short_pct_float,
+			short_ratio = excluded.short_ratio,
+			short_date = excluded.short_date,
 			pe_ratio = excluded.pe_ratio,
 			forward_pe_ratio = excluded.forward_pe_ratio,
 			peg_ratio = excluded.peg_ratio,
@@ -322,18 +353,22 @@ func (s *Store) SetFundamentals(symbol string, f yahoo.Fundamentals) error {
 			operating_margin_pct = excluded.operating_margin_pct,
 			roic_pct = excluded.roic_pct,
 			fetched_at = excluded.fetched_at
-	`, symbol, f.PERatio, f.ForwardPERatio, f.PEGRatio, f.PSRatio, f.RevenueGrowthPct, f.NetMarginPct, f.OperatingMarginPct, f.ROICPct, time.Now().Unix())
+	`, symbol, f.PERatio, f.ForwardPERatio, f.PEGRatio, f.PSRatio, f.RevenueGrowthPct, f.NetMarginPct, f.OperatingMarginPct, f.ROICPct,
+		f.SharesShort, f.SharesShortPrior, f.ShortPctFloat, f.ShortRatio, f.ShortDate, time.Now().Unix())
 	return err
 }
 
 func (s *Store) Fundamentals(symbol string) (f yahoo.Fundamentals, fetchedAt time.Time, ok bool, err error) {
 	var peRatio, forwardPERatio, pegRatio, psRatio, revenueGrowthPct, netMarginPct, operatingMarginPct, roicPct sql.NullFloat64
+	var sharesShort, sharesShortPrior, shortPctFloat, shortRatio sql.NullFloat64
 	var ts int64
 	row := s.db.QueryRow(`
-		SELECT pe_ratio, forward_pe_ratio, peg_ratio, ps_ratio, revenue_growth_pct, net_margin_pct, operating_margin_pct, roic_pct, fetched_at
+		SELECT pe_ratio, forward_pe_ratio, peg_ratio, ps_ratio, revenue_growth_pct, net_margin_pct, operating_margin_pct, roic_pct,
+			shares_short, shares_short_prior, short_pct_float, short_ratio, short_date, fetched_at
 		FROM fundamentals WHERE symbol = ?
 	`, symbol)
-	if scanErr := row.Scan(&peRatio, &forwardPERatio, &pegRatio, &psRatio, &revenueGrowthPct, &netMarginPct, &operatingMarginPct, &roicPct, &ts); scanErr != nil {
+	if scanErr := row.Scan(&peRatio, &forwardPERatio, &pegRatio, &psRatio, &revenueGrowthPct, &netMarginPct, &operatingMarginPct, &roicPct,
+		&sharesShort, &sharesShortPrior, &shortPctFloat, &shortRatio, &f.ShortDate, &ts); scanErr != nil {
 		if scanErr == sql.ErrNoRows {
 			return f, time.Time{}, false, nil
 		}
@@ -363,7 +398,104 @@ func (s *Store) Fundamentals(symbol string) (f yahoo.Fundamentals, fetchedAt tim
 	if roicPct.Valid {
 		f.ROICPct = &roicPct.Float64
 	}
+	if sharesShort.Valid {
+		f.SharesShort = &sharesShort.Float64
+	}
+	if sharesShortPrior.Valid {
+		f.SharesShortPrior = &sharesShortPrior.Float64
+	}
+	if shortPctFloat.Valid {
+		f.ShortPctFloat = &shortPctFloat.Float64
+	}
+	if shortRatio.Valid {
+		f.ShortRatio = &shortRatio.Float64
+	}
 	return f, time.Unix(ts, 0).UTC(), true, nil
+}
+
+type ShortVolumeDay struct {
+	Found     bool
+	Symbols   map[string]bool
+	FetchedAt time.Time
+}
+
+func (s *Store) ShortVolumeDays() (map[string]ShortVolumeDay, error) {
+	rows, err := s.db.Query(`SELECT date, found, symbols, fetched_at FROM short_volume_days`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]ShortVolumeDay{}
+	for rows.Next() {
+		var date, symbols string
+		var found bool
+		var ts int64
+		if err := rows.Scan(&date, &found, &symbols, &ts); err != nil {
+			return nil, err
+		}
+		day := ShortVolumeDay{Found: found, Symbols: map[string]bool{}, FetchedAt: time.Unix(ts, 0).UTC()}
+		for _, sym := range strings.Split(symbols, ",") {
+			if sym != "" {
+				day.Symbols[sym] = true
+			}
+		}
+		out[date] = day
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveShortVolumeDay(date string, found bool, symbols []string, days map[string]shortvol.Day, fetchedAt time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`
+		INSERT INTO short_volume (symbol, date, short, exempt, total) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(symbol, date) DO UPDATE SET short = excluded.short, exempt = excluded.exempt, total = excluded.total
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for symbol, d := range days {
+		if _, err := stmt.Exec(symbol, d.Date, d.Short, d.Exempt, d.Total); err != nil {
+			return fmt.Errorf("storing short volume for %s on %s: %w", symbol, d.Date, err)
+		}
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO short_volume_days (date, found, symbols, fetched_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(date) DO UPDATE SET found = excluded.found, symbols = excluded.symbols, fetched_at = excluded.fetched_at
+	`, date, found, strings.Join(symbols, ","), fetchedAt.Unix()); err != nil {
+		return fmt.Errorf("stamping short volume day %s: %w", date, err)
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ShortVolume(symbol string, limit int) ([]shortvol.Day, error) {
+	rows, err := s.db.Query(`
+		SELECT date, short, exempt, total FROM short_volume
+		WHERE symbol = ? ORDER BY date DESC LIMIT ?
+	`, symbol, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []shortvol.Day{}
+	for rows.Next() {
+		var d shortvol.Day
+		if err := rows.Scan(&d.Date, &d.Short, &d.Exempt, &d.Total); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
 }
 
 func (s *Store) SetCompanyData(symbol string, data yahoo.CompanyData) error {

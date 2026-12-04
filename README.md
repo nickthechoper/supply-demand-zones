@@ -53,6 +53,16 @@ Zones are recomputed from the stored bars on every request, so changing `-lookba
 | `japan.html` | Japanese and US portfolio-investment flows by region and country, from BoJ and Treasury TIC data. |
 | `perps.html` | RSI long/short signals in two tabs. **Polymarket perps** shows every perp on 4h candles. **Your stocks** shows your other tracked stocks on daily bars. Each row has RSI, its moving average, the gap between them, recent moves and a recommendation. Click a row for a price and RSI chart; star assets to filter them. |
 
+## Short selling
+
+Every tracked stock gets three short-selling readings, on the screener and in a **Short Selling** card and pane on the chart page:
+
+- **Short volume**: the share of the day's FINRA-reported volume marked as short sales, from FINRA's free daily Reg SHO file (published the same evening, around 6 to 8 pm New York time), next to its own 20-day average. Around 40–50% is normal, because market makers short to fill buy orders, so the screener highlights a day only when it is `-short-spike-pts` (10) points above the stock's own average. A background job downloads one file per trading day, newest first, and backfills `-short-history-days` (730 calendar days) on first run; each file covers every US ticker, but only tracked symbols are kept.
+- **Short interest**: short % of float, days to cover and the change in shares short vs the prior month, from Yahoo's copy of the twice-monthly exchange report, so it lags by about two weeks.
+- **SSR**: an `SSR` badge while the Short Sale Restriction (Reg SHO Rule 201) applies, computed from the daily bars: a low 10% or more under the prior close restricts short sales for the rest of that day and the next.
+
+A **Trapped shorts** signal fires on a day when short volume spikes `-short-spike-pts` above its average on at least 1.5x the 20-day average volume, yet the stock closes up: heavy shorting failed to push it down. It shows as a badge on the screener, as arrows on the chart pane, and as a **Trapped shorts** option in the stock backtest on the perps page. No email alert goes out for it; check the backtest first.
+
 ## Alerts
 
 Email alerts switch on when SMTP is configured. Without it, the dashboard still runs normally.
@@ -84,7 +94,7 @@ The perps watcher loads 4h candles for every Polymarket perp every `-perps-refre
 
 The signal column and the emails use closed candles only; the Live column includes the forming candle at the current mark price. An alert fires once per setup and re-arms when the asset leaves it. Limit the watch list with `-perps-symbols BTC,ETH,NVDA`, or turn it off with `-perps=false`.
 
-The **Backtest** tab replays those rules over the loaded history: it opens a trade at the close of every candle where the closed-candle signal switches to LONG (or SHORT too, if you pick it) and closes it after the chosen hold period. For stocks you can also test deep demand (the close first reaching the bottom `-alert-depth` of the demand zone, with zones recomputed from past bars only) and insider clusters, or all three together. With "One trade per asset at a time" (on by default), signals that arrive while a trade on the same asset is open are skipped, which is how the alerts behave. You set the stake per trade and a fee per side. It shows total P&L, win rate and average return for longs and shorts, a cumulative P&L curve, results per asset and every trade. Slippage and funding are not included. Perps backtests use `-perps-history` 4h candles (1000, about 5.5 months, the API's limit); stock backtests use up to 1000 daily bars.
+The **Backtest** tab replays those rules over the loaded history: it opens a trade at the close of every candle where the closed-candle signal switches to LONG (or SHORT too, if you pick it) and closes it after the chosen hold period. For stocks you can also test deep demand (the close first reaching the bottom `-alert-depth` of the demand zone, with zones recomputed from past bars only) insider clusters and trapped shorts, or all four together. With "One trade per asset at a time" (on by default), signals that arrive while a trade on the same asset is open are skipped, which is how the alerts behave. You set the stake per trade and a fee per side. It shows total P&L, win rate and average return for longs and shorts, a cumulative P&L curve, results per asset and every trade. Slippage and funding are not included. Perps backtests use `-perps-history` 4h candles (1000, about 5.5 months, the API's limit); stock backtests use up to 1000 daily bars.
 
 The **Your stocks** tab applies the same rules to every tracked stock that is not a Polymarket stock or index perp, using the daily bars the dashboard already downloads, so it adds no fetching. Stocks in the bottom of their demand zone get a **Deep demand** tag, and stocks where two or more insiders bought in the last 30 days get an **Insider cluster** tag; "Signals only" keeps those too. Today's bar counts as closed once the session is over. A stock that is listed on Polymarket appears only on the perps tab. `-stocks-rsi-window` (3 trading days) sets how far back an RSI extreme still counts; the levels and lengths follow the `-perps-rsi-*` flags.
 
@@ -95,6 +105,7 @@ The **Your stocks** tab applies the same rules to every tracked stock that is no
 | Daily prices, company profile, fundamentals, analyst ratings, peers | Yahoo Finance |
 | Insider trades | OpenInsider |
 | Corporate bond trades | FINRA |
+| Daily short sale volume | FINRA Reg SHO daily files |
 | Japan balance-of-payments portfolio flows | Bank of Japan |
 | US cross-border securities holdings | US Treasury TIC |
 | Perpetual futures prices and 4h candles | Polymarket perps public API |
@@ -117,6 +128,8 @@ Run `go run ./cmd/dashboard -h` for the full list. The common ones:
 | `-addr` | `:8080` | Address to serve on |
 | `-db` | `data/dashboard.db` | SQLite database path |
 | `-log-file` | `data/dashboard.log` | Log file |
+| `-short-history-days` | `730` | Calendar days of FINRA daily short volume to backfill (0 turns it off) |
+| `-short-spike-pts` | `10` | Points above its 20-day average that count as a short volume spike |
 
 ## Development
 

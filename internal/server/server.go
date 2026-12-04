@@ -37,6 +37,7 @@ type Config struct {
 	DeepDemand   float64
 	Perps        *perps.Watcher
 	StockRSI     rsi.Params
+	ShortSpike   float64
 }
 
 type Server struct {
@@ -119,6 +120,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/perps", s.handlePerps)
 	mux.HandleFunc("/api/rsi/stocks", s.handleStocksRSI)
 	mux.HandleFunc("/api/backtest", s.handleBacktest)
+	mux.HandleFunc("/api/shorts", s.handleShorts)
 	files := http.FileServer(http.Dir(s.config.WebDir))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
@@ -358,37 +360,38 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 }
 
 type screenerRowDTO struct {
-	Symbol             string   `json:"symbol"`
-	Name               string   `json:"name"`
-	Price              float64  `json:"price"`
-	DailyChangePct     *float64 `json:"dailyChangePct"`
-	WeeklyChangePct    *float64 `json:"weeklyChangePct"`
-	TwoYearReturnPct   *float64 `json:"twoYearReturnPct"`
-	TwoYearMaxDDPct    *float64 `json:"twoYearMaxDrawdownPct"`
-	Zone               string   `json:"zone"`
-	DeepDemand         bool     `json:"deepDemand"`
-	ZonePct            *float64 `json:"zonePct"`
-	PEGRatio           *float64 `json:"pegRatio"`
-	ROICPct            *float64 `json:"roicPct"`
-	PSRatio            *float64 `json:"psRatio"`
-	PERatio            *float64 `json:"peRatio"`
-	RevenueGrowthPct   *float64 `json:"revenueGrowthPct"`
-	NetMarginPct       *float64 `json:"netMarginPct"`
-	RecommendationMean *float64 `json:"recommendationMean"`
-	RecommendationKey  string   `json:"recommendationKey"`
-	TargetMean         *float64 `json:"targetMean"`
-	UpsidePct          *float64 `json:"upsidePct"`
-	Flags              []string `json:"flags"`
-	NetOpenMarket      *float64 `json:"netOpenMarket"`
-	BondYieldPct       *float64 `json:"bondYieldPct"`
-	BondYieldChange    *float64 `json:"bondYieldChange"`
-	BondYieldWeekChg   *float64 `json:"bondYieldWeekChange"`
-	BondLabel          string   `json:"bondLabel"`
-	Note               string   `json:"note"`
-	Favorite           bool     `json:"favorite"`
-	Sector             string   `json:"sector"`
-	Industry           string   `json:"industry"`
-	AITheme            string   `json:"aiTheme"`
+	Symbol             string       `json:"symbol"`
+	Name               string       `json:"name"`
+	Price              float64      `json:"price"`
+	DailyChangePct     *float64     `json:"dailyChangePct"`
+	WeeklyChangePct    *float64     `json:"weeklyChangePct"`
+	TwoYearReturnPct   *float64     `json:"twoYearReturnPct"`
+	TwoYearMaxDDPct    *float64     `json:"twoYearMaxDrawdownPct"`
+	Zone               string       `json:"zone"`
+	DeepDemand         bool         `json:"deepDemand"`
+	ZonePct            *float64     `json:"zonePct"`
+	PEGRatio           *float64     `json:"pegRatio"`
+	ROICPct            *float64     `json:"roicPct"`
+	PSRatio            *float64     `json:"psRatio"`
+	PERatio            *float64     `json:"peRatio"`
+	RevenueGrowthPct   *float64     `json:"revenueGrowthPct"`
+	NetMarginPct       *float64     `json:"netMarginPct"`
+	RecommendationMean *float64     `json:"recommendationMean"`
+	RecommendationKey  string       `json:"recommendationKey"`
+	TargetMean         *float64     `json:"targetMean"`
+	UpsidePct          *float64     `json:"upsidePct"`
+	Flags              []string     `json:"flags"`
+	NetOpenMarket      *float64     `json:"netOpenMarket"`
+	BondYieldPct       *float64     `json:"bondYieldPct"`
+	BondYieldChange    *float64     `json:"bondYieldChange"`
+	BondYieldWeekChg   *float64     `json:"bondYieldWeekChange"`
+	BondLabel          string       `json:"bondLabel"`
+	Note               string       `json:"note"`
+	Favorite           bool         `json:"favorite"`
+	Sector             string       `json:"sector"`
+	Industry           string       `json:"industry"`
+	AITheme            string       `json:"aiTheme"`
+	Short              shortInfoDTO `json:"short"`
 }
 
 type flagInput struct {
@@ -640,6 +643,12 @@ func (s *Server) handleScreener(w http.ResponseWriter, r *http.Request) {
 			Favorite:         info.Favorite,
 			AITheme:          category.Theme(info.Symbol),
 		}
+		shortDays, err := s.store.ShortVolume(info.Symbol, 60)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		row.Short = s.shortInfo(info.Symbol, bars, fundamentals, shortDays)
 		if ok {
 			row.Sector = companyData.Profile.Sector
 			row.Industry = companyData.Profile.Industry
@@ -649,7 +658,7 @@ func (s *Server) handleScreener(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(map[string]any{"rows": rows, "deepDemandPct": s.config.DeepDemand * 100, "aiThemes": category.Themes()}); err != nil {
+	if err := json.NewEncoder(w).Encode(map[string]any{"rows": rows, "deepDemandPct": s.config.DeepDemand * 100, "aiThemes": category.Themes(), "shortSpikePts": s.config.ShortSpike}); err != nil {
 		log.Printf("encoding /api/screener response: %v", err)
 	}
 }

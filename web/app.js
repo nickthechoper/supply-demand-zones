@@ -73,11 +73,13 @@ function createIndicatorChart(el) {
 }
 
 const bondChartEl = document.getElementById('bond-pane-chart');
+const shortChartEl = document.getElementById('short-pane-chart');
 const atrChartEl = document.getElementById('atr-chart');
 const rsiChartEl = document.getElementById('rsi-chart');
 const rsiDiffChartEl = document.getElementById('rsi-diff-chart');
 
 const bondChart = createIndicatorChart(bondChartEl);
+const shortChart = createIndicatorChart(shortChartEl);
 const atrChart = createIndicatorChart(atrChartEl);
 const rsiChart = createIndicatorChart(rsiChartEl);
 const rsiDiffChart = createIndicatorChart(rsiDiffChartEl);
@@ -87,6 +89,10 @@ const bondSeries = bondChart.addLineSeries({
   lineWidth: 2,
   priceFormat: { type: 'custom', formatter: v => `${v.toFixed(2)}%` },
 });
+
+const pctFormat = { type: 'custom', formatter: v => `${v.toFixed(1)}%` };
+const shortHistSeries = shortChart.addHistogramSeries({ color: 'rgba(120,123,134,0.55)', priceFormat: pctFormat, priceLineVisible: false });
+const shortBaseSeries = shortChart.addLineSeries({ color: '#4fc3f7', lineWidth: 2, priceFormat: pctFormat, priceLineVisible: false, lastValueVisible: false });
 
 const atrSeries = atrChart.addLineSeries({ color: '#ef5350', lineWidth: 2 });
 
@@ -113,8 +119,8 @@ const rsiDiffSeries = rsiDiffChart.addBaselineSeries({
   lineWidth: 2,
 });
 
-const allCharts = [chart, bondChart, atrChart, rsiChart, rsiDiffChart];
-const allChartEls = [chartEl, bondChartEl, atrChartEl, rsiChartEl, rsiDiffChartEl];
+const allCharts = [chart, bondChart, shortChart, atrChart, rsiChart, rsiDiffChart];
+const allChartEls = [chartEl, bondChartEl, shortChartEl, atrChartEl, rsiChartEl, rsiDiffChartEl];
 
 const WHEEL_ZOOM_STEP = 0.1;
 
@@ -135,15 +141,18 @@ function onWheelZoom(chartInstance, containerEl) {
   };
 }
 
+const passiveCharts = new Set([bondChart, shortChart]);
+
 allCharts.forEach((c, i) => {
-  allChartEls[i].addEventListener('wheel', onWheelZoom(c === bondChart ? chart : c, allChartEls[i]), { passive: false });
+  allChartEls[i].addEventListener('wheel', onWheelZoom(passiveCharts.has(c) ? chart : c, allChartEls[i]), { passive: false });
 });
 
 const bondWrapEl = document.getElementById('bond-wrap');
+const shortWrapEl = document.getElementById('short-wrap');
 
 let syncingRange = false;
 allCharts.forEach(c => {
-  if (c === bondChart) return;
+  if (passiveCharts.has(c)) return;
   c.timeScale().subscribeVisibleLogicalRangeChange(range => {
     if (syncingRange || !range) return;
     syncingRange = true;
@@ -159,10 +168,16 @@ function alignBondChart() {
   if (range) bondChart.timeScale().setVisibleLogicalRange(range);
 }
 
+function alignShortChart() {
+  const range = chart.timeScale().getVisibleLogicalRange();
+  if (range) shortChart.timeScale().setVisibleLogicalRange(range);
+}
+
 let syncingCrosshair = false;
 const crosshairSeriesByChart = new Map([
   [chart, candleSeries],
   [bondChart, bondSeries],
+  [shortChart, shortHistSeries],
   [atrChart, atrSeries],
   [rsiChart, rsiSeries],
   [rsiDiffChart, rsiDiffSeries],
@@ -171,6 +186,7 @@ function crosshairValueForChart(otherChart, idx) {
   if (idx === undefined) return 0;
   if (otherChart === chart) return barsAscending[idx].close;
   if (otherChart === bondChart) return bondValues[idx] ?? 0;
+  if (otherChart === shortChart) return shortValues[idx] ?? 0;
   if (otherChart === atrChart) return atrValues[idx] ?? 0;
   if (otherChart === rsiChart) return rsiValues[idx] ?? 0;
   return rsiDiffValues[idx] ?? 0;
@@ -232,6 +248,11 @@ function clearAllCrosshairs() {
 
 let bondHistory = [];
 let bondValues = [];
+let shortDays = [];
+let shortSignals = [];
+let shortSpikePts = 10;
+let shortValues = [];
+let shortBaseValues = [];
 let atrValues = [];
 let rsiValues = [];
 let rsiMaValues = [];
@@ -243,12 +264,16 @@ function fmtIndicator(n) {
 
 function updateIndicatorLegends(idx) {
   const bondEl = document.getElementById('legend-bond');
+  const shortEl = document.getElementById('legend-short');
+  const shortBaseEl = document.getElementById('legend-short-base');
   const atrEl = document.getElementById('legend-atr');
   const rsiEl = document.getElementById('legend-rsi');
   const rsiMaEl = document.getElementById('legend-rsi-ma');
   const rsiDiffEl = document.getElementById('legend-rsi-diff');
   if (idx === null || idx === undefined) {
     bondEl.textContent = '–';
+    shortEl.textContent = '–';
+    shortBaseEl.textContent = '–';
     atrEl.textContent = '–';
     rsiEl.textContent = '–';
     rsiMaEl.textContent = '–';
@@ -257,6 +282,8 @@ function updateIndicatorLegends(idx) {
     return;
   }
   bondEl.textContent = bondValues[idx] == null ? '–' : `${fmtIndicator(bondValues[idx])}%`;
+  shortEl.textContent = shortValues[idx] == null ? '–' : `${shortValues[idx].toFixed(1)}%`;
+  shortBaseEl.textContent = shortBaseValues[idx] == null ? '–' : `avg ${shortBaseValues[idx].toFixed(1)}%`;
   atrEl.textContent = fmtIndicator(atrValues[idx]);
   rsiEl.textContent = fmtIndicator(rsiValues[idx]);
   rsiMaEl.textContent = fmtIndicator(rsiMaValues[idx]);
@@ -361,6 +388,34 @@ function updateBondPane() {
   alignBondChart();
 }
 
+function updateShortPane() {
+  const byDate = new Map(shortDays.map(d => [d.date, d]));
+  shortValues = [];
+  shortBaseValues = [];
+  const hist = [];
+  const base = [];
+  barsAscending.forEach(b => {
+    const d = byDate.get(barDate(b.time));
+    shortValues.push(d ? d.shortPct : null);
+    shortBaseValues.push(d && d.baselinePct != null ? d.baselinePct : null);
+    if (!d) {
+      hist.push({ time: b.time });
+      base.push({ time: b.time });
+      return;
+    }
+    const hot = d.baselinePct != null && d.shortPct - d.baselinePct >= shortSpikePts;
+    hist.push({ time: b.time, value: d.shortPct, color: hot ? '#ffb74d' : 'rgba(120,123,134,0.55)' });
+    base.push(d.baselinePct == null ? { time: b.time } : { time: b.time, value: d.baselinePct });
+  });
+  shortHistSeries.setData(hist);
+  shortBaseSeries.setData(base);
+  const barTimes = new Map(barsAscending.map(b => [barDate(b.time), b.time]));
+  shortHistSeries.setMarkers(shortSignals
+    .filter(s => barTimes.has(s.date))
+    .map(s => ({ time: barTimes.get(s.date), position: 'aboveBar', color: '#26a69a', shape: 'arrowDown', text: 'Trapped' })));
+  alignShortChart();
+}
+
 function updateIndicators() {
   atrValues = computeATR(barsAscending, 14);
   rsiValues = computeRSI(barsAscending, 14);
@@ -370,6 +425,7 @@ function updateIndicators() {
   );
 
   updateBondPane();
+  updateShortPane();
   atrSeries.setData(toSeriesData(barsAscending, atrValues));
   rsiSeries.setData(toSeriesData(barsAscending, rsiValues));
   rsiMaSeries.setData(toSeriesData(barsAscending, rsiMaValues));
@@ -384,6 +440,13 @@ new ResizeObserver(entries => {
   }
   alignBondChart();
 }).observe(bondWrapEl);
+
+new ResizeObserver(entries => {
+  for (const entry of entries) {
+    shortChart.applyOptions({ width: entry.contentRect.width, height: entry.contentRect.height });
+  }
+  alignShortChart();
+}).observe(shortWrapEl);
 
 new ResizeObserver(entries => {
   for (const entry of entries) {
@@ -1036,8 +1099,79 @@ async function loadBonds() {
   }
 }
 
+function fmtShares(n) {
+  if (n === undefined || n === null) return '–';
+  const a = Math.abs(n);
+  return a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n.toFixed(0);
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function easternToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+}
+
+function renderShorts(data) {
+  const el = document.getElementById('shorts-body');
+  const info = data.info || {};
+  const pct = (v, digits = 1) => (v === undefined || v === null ? '–' : `${v.toFixed(digits)}%`);
+  const spike = info.volumeSpikePts;
+  const hot = spike !== undefined && spike !== null && spike >= data.spikePts;
+  const ssrActive = info.ssr && info.ssr.until >= easternToday();
+  const chg = info.sharesChangePct;
+  const items = [
+    ['Short volume', info.volumePct == null ? '–' : `<b class="${hot ? 'short-hot' : ''}">${pct(info.volumePct)}</b> on ${info.volumeDate}`, 'Share of that day\'s FINRA-reported volume marked as short sales. Around 40–50% is normal, because market makers short to fill buy orders.'],
+    ['20-day average', pct(info.volumeBaseline), ''],
+    ['Above average', spike == null ? '–' : `<span class="${hot ? 'short-hot' : ''}">${spike >= 0 ? '+' : ''}${spike.toFixed(1)} pts</span>`, `A spike is ${data.spikePts} points or more`],
+    ['Short float', pct(info.pctFloat, 2), `Twice-monthly short interest report${info.interestDate ? `, as of ${info.interestDate}` : ''}`],
+    ['Shares short', `${fmtShares(info.sharesShort)}${chg == null ? '' : ` <span class="${chg > 0 ? 'neg' : 'pos'}">(${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% vs prior month)</span>`}`, ''],
+    ['Days to cover', info.daysToCover == null ? '–' : info.daysToCover.toFixed(2), 'Shares short divided by average daily volume'],
+    ['SSR', ssrActive ? `<b class="short-hot">Active through ${info.ssr.until}</b>` : info.ssr ? `Last triggered ${info.ssr.triggered}` : 'Not triggered', 'Short Sale Restriction (Reg SHO Rule 201): after a 10% drop from the prior close, short sales are only allowed above the best bid for the rest of that day and the next'],
+  ];
+  const recent = (data.signals || []).slice(-6).reverse();
+  const signals = recent.length
+    ? `<table><tr><th>Date</th><th>Trapped shorts signal</th></tr>${recent.map(s => `<tr><td>${s.date}</td><td>${escapeHtml(s.reason)}</td></tr>`).join('')}</table>`
+    : '<span class="empty-note">No trapped-shorts signals in the downloaded history.</span>';
+  const noData = !(data.days || []).length
+    ? '<div class="bonds-summary">No FINRA short volume downloaded yet. The dashboard backfills it in the background, so check back in a few minutes.</div>'
+    : '';
+  el.innerHTML = `${noData}<dl class="short-grid">${items.map(([k, v, t]) => `<dt${t ? ` title="${escapeHtml(t)}"` : ''}>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    <div class="short-signals">${signals}</div>
+    <div class="card-footnote">Trapped shorts: short volume ${data.spikePts}+ points above its 20-day average on at least 1.5x average volume, yet the stock closes up. Try it under Perps → Backtest → Trapped shorts before acting on it.</div>`;
+}
+
+async function loadShorts() {
+  const symbol = currentSymbol;
+  const el = document.getElementById('shorts-body');
+  try {
+    const resp = await fetch(`/api/shorts?symbol=${encodeURIComponent(symbol)}`);
+    if (symbol !== currentSymbol) return;
+    if (!resp.ok) {
+      el.innerHTML = `<span class="empty-note">Unavailable: ${escapeHtml(await resp.text())}</span>`;
+      shortDays = [];
+      shortSignals = [];
+      shortWrapEl.classList.add('hidden');
+      updateShortPane();
+      return;
+    }
+    const data = await resp.json();
+    shortDays = data.days || [];
+    shortSignals = data.signals || [];
+    shortSpikePts = data.spikePts || 10;
+    shortWrapEl.classList.toggle('hidden', !shortDays.length);
+    updateShortPane();
+    renderShorts(data);
+    if (location.hash === '#shorts') document.getElementById('shorts').scrollIntoView({ block: 'start' });
+  } catch (e) {
+    console.error('loading short data failed', e);
+  }
+}
+
 async function loadCompanyData() {
   loadBonds();
+  loadShorts();
   const insiderHref = `insider.html?symbol=${encodeURIComponent(currentSymbol)}`;
   document.getElementById('insider-link').href = insiderHref;
   document.getElementById('insider-all-link').href = insiderHref;
