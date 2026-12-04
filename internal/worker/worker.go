@@ -18,6 +18,12 @@ import (
 const (
 	retryBaseDelay = 5 * time.Minute
 	retryMaxDelay  = 6 * time.Hour
+
+	barsEvery         = 5 * time.Minute
+	fundamentalsEvery = 12 * time.Hour
+	companyEvery      = 24 * time.Hour
+	insiderEvery      = 6 * time.Hour
+	bondsEvery        = 6 * time.Hour
 )
 
 var activity = log.New(io.Discard, "", log.LstdFlags)
@@ -69,13 +75,13 @@ func retryDelay(failures int) time.Duration {
 }
 
 type Config struct {
-	Store        *store.Store
-	Peers        map[string][]string
-	FetchRange   string
-	Pacing       time.Duration
-	AfterBars    func(symbol string)
-	AfterBonds   func(symbol string)
-	AfterInsider func(symbol string)
+	Store      *store.Store
+	Peers      map[string][]string
+	FetchRange string
+	Pacing     time.Duration
+	AfterBars  func(symbol string)
+	AfterBonds func(symbol string)
+	Wake       <-chan struct{}
 }
 
 func BackfillNames(st *store.Store, symbols []string) {
@@ -117,10 +123,11 @@ type task struct {
 	symbol    string
 	name      string
 	updatedAt time.Time
+	every     time.Duration
 	run       func() outcome
 }
 
-func Run(ctx context.Context, symbols []string, cfg Config) {
+func Run(ctx context.Context, cfg Config) {
 	pending := retries{}
 
 	for {
@@ -137,7 +144,7 @@ func Run(ctx context.Context, symbols []string, cfg Config) {
 			continue
 		}
 
-		tasks, err := oldestFirst(cfg, client, crumb, symbols)
+		tasks, symbols, err := oldestFirst(cfg, client, crumb, time.Now())
 		if err != nil {
 			log.Printf("worker: listing fetch times: %v", err)
 			if !sleep(ctx, time.Minute) {
@@ -149,6 +156,9 @@ func Run(ctx context.Context, symbols []string, cfg Config) {
 		var fetches, failures, deferred int
 		for _, t := range tasks {
 			key := t.symbol + "/" + t.name
+			if time.Since(t.updatedAt) < t.every {
+				continue
+			}
 			if !pending.ready(key, time.Now()) {
 				deferred++
 				continue
@@ -170,47 +180,52 @@ func Run(ctx context.Context, symbols []string, cfg Config) {
 				return
 			}
 		}
-		activity.Printf("worker: cycle done across %d symbols: %d fetched, %d failed, %d waiting to retry", len(symbols), fetches, failures, deferred)
+		if fetches > 0 || failures > 0 {
+			activity.Printf("worker: cycle done across %d symbols: %d fetched, %d failed, %d waiting to retry", symbols, fetches, failures, deferred)
+		}
 
-		if !sleep(ctx, time.Minute) {
+		if !wait(ctx, time.Minute, cfg.Wake) {
 			return
 		}
 	}
 }
 
-func oldestFirst(cfg Config, client *http.Client, crumb string, symbols []string) ([]task, error) {
+func oldestFirst(cfg Config, client *http.Client, crumb string, now time.Time) ([]task, int, error) {
 	times, err := cfg.Store.ListFetchTimes()
 	if err != nil {
-		return nil, err
-	}
-
-	tracked := make(map[string]bool, len(symbols))
-	for _, symbol := range symbols {
-		tracked[symbol] = true
+		return nil, 0, err
 	}
 
 	var tasks []task
 	for _, ft := range times {
-		if !tracked[ft.Symbol] {
-			continue
-		}
 		symbol := ft.Symbol
 		if ft.Name == "" {
-			tasks = append(tasks, task{symbol, "name", time.Time{}, func() outcome { return refreshSymbolName(cfg, client, crumb, symbol) }})
+			tasks = append(tasks, task{symbol, "name", time.Time{}, 0, func() outcome { return refreshSymbolName(cfg, client, crumb, symbol) }})
 		}
 		tasks = append(tasks,
-			task{symbol, "bars", ft.Bars, func() outcome { return refreshBars(cfg, symbol) }},
-			task{symbol, "fundamentals", ft.Fundamentals, func() outcome { return refreshFundamentals(cfg, client, crumb, symbol) }},
-			task{symbol, "company data", ft.CompanyData, func() outcome { return refreshCompanyData(cfg, client, crumb, symbol) }},
-			task{symbol, "insider trades", ft.Insider, func() outcome { return refreshInsiderTrades(cfg, symbol) }},
-			task{symbol, "bonds", ft.Bonds, func() outcome { return refreshBonds(cfg, symbol) }},
+			task{symbol, "bars", ft.Bars, barsEvery, func() outcome { return refreshBars(cfg, symbol) }},
+			task{symbol, "fundamentals", ft.Fundamentals, fundamentalsEvery, func() outcome { return refreshFundamentals(cfg, client, crumb, symbol) }},
+			task{symbol, "company data", ft.CompanyData, companyEvery, func() outcome { return refreshCompanyData(cfg, client, crumb, symbol) }},
+			task{symbol, "insider trades", ft.Insider, insiderEvery, func() outcome { return refreshInsiderTrades(cfg, symbol) }},
+			task{symbol, "bonds", ft.Bonds, bondsEvery, func() outcome { return refreshBonds(cfg, symbol) }},
 		)
 	}
 
 	sort.SliceStable(tasks, func(i, j int) bool {
 		return tasks[i].updatedAt.Before(tasks[j].updatedAt)
 	})
-	return tasks, nil
+	return tasks, len(times), nil
+}
+
+func wait(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
+	select {
+	case <-time.After(d):
+		return true
+	case <-wake:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -313,9 +328,6 @@ func refreshInsiderTrades(cfg Config, symbol string) outcome {
 		return failed
 	}
 	activity.Printf("worker: stored %d insider trades for %s", len(trades), symbol)
-	if cfg.AfterInsider != nil {
-		cfg.AfterInsider(symbol)
-	}
 	return fetched
 }
 

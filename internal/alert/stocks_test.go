@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"supplydemand/internal/openinsider"
 	"supplydemand/internal/rsi"
 	"supplydemand/internal/yahoo"
 )
@@ -58,34 +57,5 @@ func TestStockRSIAlertsOnANewLong(t *testing.T) {
 	c.CheckRSI("ABC")
 	if len(m.subjects) != 1 {
 		t.Fatalf("want one LONG email, got %v", m.subjects)
-	}
-}
-
-func TestInsiderClusterAlertsOncePerFiling(t *testing.T) {
-	st := openStore(t)
-	now := time.Date(2026, 3, 10, 18, 0, 0, 0, time.UTC)
-	v := 250000.0
-	trades := []openinsider.Trade{
-		{Code: "P", Insider: "Ann", FilingDate: "2026-02-20", Value: &v},
-		{Code: "P", Insider: "Bob", FilingDate: "2026-03-09", Value: &v},
-	}
-	if err := st.SetInsiderTrades("ABC", trades); err != nil {
-		t.Fatal(err)
-	}
-	m := &fakeMailer{}
-	c := NewStocks(StocksConfig{Store: st, Mailer: m, To: []string{"a@example.com"}, Now: func() time.Time { return now }})
-	c.CheckInsider("ABC")
-	c.CheckInsider("ABC")
-	if len(m.subjects) != 1 || m.subjects[0] != "Insider cluster buy: ABC (2 buyers, $500K)" {
-		t.Fatalf("got %v", m.subjects)
-	}
-
-	now = now.AddDate(0, 0, 5)
-	if err := st.SetInsiderTrades("XYZ", trades); err != nil {
-		t.Fatal(err)
-	}
-	c.CheckInsider("XYZ")
-	if len(m.subjects) != 1 {
-		t.Fatalf("a stale cluster should stay quiet: %v", m.subjects)
 	}
 }

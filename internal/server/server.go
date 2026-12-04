@@ -27,17 +27,17 @@ import (
 )
 
 type Config struct {
-	Symbols      []string
-	Lookback     int
-	ChartBars    int
-	ThresholdPct float64
-	Resolution   int
-	WebDir       string
-	Peers        map[string][]string
-	DeepDemand   float64
-	Perps        *perps.Watcher
-	StockRSI     rsi.Params
-	ShortSpike   float64
+	Lookback       int
+	ChartBars      int
+	ThresholdPct   float64
+	Resolution     int
+	WebDir         string
+	Peers          map[string][]string
+	DeepDemand     float64
+	Perps          *perps.Watcher
+	StockRSI       rsi.Params
+	ShortSpike     float64
+	SymbolsChanged func()
 }
 
 type Server struct {
@@ -149,16 +149,15 @@ func (s *Server) zonesFromBars(bars []yahoo.Bar) zones.Result {
 }
 
 func (s *Server) symbolFor(r *http.Request) (symbol string, ok bool) {
-	requested := r.URL.Query().Get("symbol")
+	requested := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("symbol")))
 	if requested == "" {
-		return s.config.Symbols[0], true
-	}
-	for _, sym := range s.config.Symbols {
-		if sym == requested {
-			return sym, true
+		symbols, err := s.store.ListSymbols()
+		if err != nil || len(symbols) == 0 {
+			return "", false
 		}
+		return symbols[0], true
 	}
-	return "", false
+	return requested, s.tracked(requested)
 }
 
 type symbolDTO struct {
@@ -167,6 +166,14 @@ type symbolDTO struct {
 }
 
 func (s *Server) handleSymbols(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		s.addSymbol(w, r)
+		return
+	case http.MethodDelete:
+		s.removeSymbol(w, r)
+		return
+	}
 	infos, err := s.store.ListSymbolInfo()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -980,12 +987,11 @@ func (s *Server) insiderTrades(symbol string, days int) ([]openinsider.Trade, in
 }
 
 func (s *Server) tracked(symbol string) bool {
-	for _, sym := range s.config.Symbols {
-		if sym == symbol {
-			return true
-		}
+	ok, err := s.store.HasSymbol(symbol)
+	if err != nil {
+		log.Printf("checking whether %s is tracked: %v", symbol, err)
 	}
-	return false
+	return ok
 }
 
 type pricePointDTO struct {
