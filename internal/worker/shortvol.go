@@ -3,7 +3,6 @@ package worker
 import (
 	"context"
 	"log"
-	"sort"
 	"time"
 
 	"supplydemand/internal/shortvol"
@@ -18,18 +17,22 @@ const (
 
 type shortVolumeFetch func(date time.Time, symbols []string) (map[string]shortvol.Day, bool, error)
 
-func RunShortVolume(ctx context.Context, symbols []string, st *store.Store, historyDays int, pacing time.Duration) {
-	sorted := append([]string(nil), symbols...)
-	sort.Strings(sorted)
+func RunShortVolume(ctx context.Context, st *store.Store, historyDays int, pacing time.Duration, wake <-chan struct{}) {
 	for {
-		stored, missing, err := syncShortVolume(ctx, st, sorted, historyDays, time.Now().UTC(), pacing, shortvol.Fetch)
+		sorted, err := st.ListSymbols()
 		if err != nil {
-			log.Printf("worker: short volume sync stopped early: %v", err)
+			log.Printf("worker: listing symbols for short volume: %v", err)
 		}
-		if stored > 0 || missing > 0 {
-			activity.Printf("worker: short volume sync stored %d day(s), %d day(s) without a FINRA file", stored, missing)
+		if len(sorted) > 0 {
+			stored, missing, err := syncShortVolume(ctx, st, sorted, historyDays, time.Now().UTC(), pacing, shortvol.Fetch)
+			if err != nil {
+				log.Printf("worker: short volume sync stopped early: %v", err)
+			}
+			if stored > 0 || missing > 0 {
+				activity.Printf("worker: short volume sync stored %d day(s), %d day(s) without a FINRA file", stored, missing)
+			}
 		}
-		if !sleep(ctx, shortVolumeRefresh) {
+		if !wait(ctx, shortVolumeRefresh, wake) {
 			return
 		}
 	}

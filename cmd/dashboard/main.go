@@ -72,7 +72,7 @@ func main() {
 	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
 	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")
 	perpsAlertShorts := flag.Bool("perps-alert-shorts", false, "also email SHORT perp setups (backtests showed shorts losing money)")
-	stockAlerts := flag.Bool("stock-alerts", true, "email daily RSI LONG setups and insider cluster buys for tracked stocks")
+	stockAlerts := flag.Bool("stock-alerts", true, "email daily RSI LONG setups for tracked stocks")
 	stockAlertHold := flag.Int("stock-alert-hold", 20, "trading days the stock alert emails suggest holding (the backtested holding time)")
 	perpsAlertHold := flag.Duration("perps-alert-hold", 24*time.Hour, "after a perp alert, stay quiet on that perp for this long (the backtested holding time)")
 	shortHistory := flag.Int("short-history-days", 730, "calendar days of FINRA daily short volume to keep downloaded for tracked stocks (0 disables)")
@@ -154,7 +154,7 @@ func main() {
 	boj.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("boj_flows") }, func(b []byte) error { return st.SetBlob("boj_flows", b) })
 	tic.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("tic_flows") }, func(b []byte) error { return st.SetBlob("tic_flows", b) })
 
-	var afterBars, afterBonds, afterInsider func(symbol string)
+	var afterBars, afterBonds func(symbol string)
 	var afterPerps func(perps.Snapshot)
 	mailCfg, err := mail.LoadConfig(*mailConfigPath)
 	if err != nil {
@@ -208,8 +208,7 @@ func main() {
 					zonesCheck(symbol)
 					stocks.CheckRSI(symbol)
 				}
-				afterInsider = stocks.CheckInsider
-				log.Printf("stock RSI LONG and insider cluster alerts enabled for %s", to)
+				log.Printf("stock RSI LONG alerts enabled for %s", to)
 			}
 			if *alertBondSigma > 0 {
 				afterBonds = alert.NewBond(alert.BondConfig{
@@ -243,7 +242,6 @@ func main() {
 
 	afterBars = guardSymbol("demand zone and stock RSI alerts", afterBars)
 	afterBonds = guardSymbol("bond alerts", afterBonds)
-	afterInsider = guardSymbol("insider alerts", afterInsider)
 	afterPerps = guardValue("perps alerts", afterPerps)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -273,28 +271,36 @@ func main() {
 		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
 	}
 
+	workerWake := make(chan struct{}, 1)
+	shortWake := make(chan struct{}, 1)
+	nudge := func(ch chan struct{}) {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+
 	if *shortHistory > 0 {
-		go supervise(ctx, "short volume sync", func() { worker.RunShortVolume(ctx, trackedSymbols, st, *shortHistory, 500*time.Millisecond) })
+		go supervise(ctx, "short volume sync", func() { worker.RunShortVolume(ctx, st, *shortHistory, 500*time.Millisecond, shortWake) })
 	}
 
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
 		supervise(ctx, "worker", func() {
-			worker.Run(ctx, trackedSymbols, worker.Config{
-				Store:        st,
-				Peers:        defaultPeers,
-				FetchRange:   *fetchRange,
-				Pacing:       *fetchPacing,
-				AfterBars:    afterBars,
-				AfterBonds:   afterBonds,
-				AfterInsider: afterInsider,
+			worker.Run(ctx, worker.Config{
+				Store:      st,
+				Peers:      defaultPeers,
+				FetchRange: *fetchRange,
+				Pacing:     *fetchPacing,
+				AfterBars:  afterBars,
+				AfterBonds: afterBonds,
+				Wake:       workerWake,
 			})
 		})
 	}()
 
 	srv := server.New(st, server.Config{
-		Symbols:      trackedSymbols,
 		Lookback:     *lookback,
 		ChartBars:    *chartBars,
 		ThresholdPct: *threshold,
@@ -305,6 +311,10 @@ func main() {
 		Perps:        perpsWatcher,
 		StockRSI:     stockRSIParams,
 		ShortSpike:   *shortSpike,
+		SymbolsChanged: func() {
+			nudge(workerWake)
+			nudge(shortWake)
+		},
 	})
 
 	httpServer := &http.Server{

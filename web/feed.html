@@ -195,6 +195,8 @@
   .tag.cluster { background: var(--buy-soft); color: var(--buy-text); }
   .tag.cluster.sell { background: var(--sell-soft); color: var(--sell-text); }
   .tag.tracked { background: rgba(33, 87, 243, 0.2); color: var(--accent); }
+  .tag.track { background: transparent; color: var(--muted); border: 1px dashed var(--border); cursor: pointer; }
+  .tag.track:hover, .tag.track:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
   .tag.big { background: rgba(224, 195, 74, 0.15); color: #e0c34a; }
 
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); min-height: 44px; }

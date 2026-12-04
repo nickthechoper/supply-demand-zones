@@ -731,6 +731,24 @@ func (s *Store) UpsertSymbol(symbol string) error {
 	return err
 }
 
+func (s *Store) DeleteSymbol(symbol string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM symbols WHERE symbol = ?`, symbol)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (s *Store) HasSymbol(symbol string) (bool, error) {
+	var one int
+	err := s.db.QueryRow(`SELECT 1 FROM symbols WHERE symbol = ?`, symbol).Scan(&one)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *Store) ListSymbols() ([]string, error) {
 	rows, err := s.db.Query(`SELECT symbol FROM symbols ORDER BY symbol`)
 	if err != nil {

@@ -60,6 +60,7 @@
   #toolbar {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-6);
@@ -84,6 +85,30 @@
     font-size: 13px;
   }
   .modal-btn:hover { border-color: var(--supply); }
+  #add-form { display: flex; gap: var(--space-2); align-items: center; margin-left: auto; }
+  #add-input {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: var(--space-2) var(--space-3);
+    border-radius: 8px;
+    font-size: 13px;
+    width: 130px;
+    text-transform: uppercase;
+  }
+  #add-status { font-size: 12px; color: var(--muted); max-width: 260px; }
+  #add-status.error { color: #ef8b88; }
+  .remove-btn {
+    background: transparent;
+    border: 0;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 0 0 0 var(--space-2);
+    visibility: hidden;
+  }
+  tr:hover .remove-btn { visibility: visible; }
+  .remove-btn:hover { color: #ef5350; }
   #fav-filter[aria-pressed="true"] { background: rgba(255, 193, 7, 0.16); border-color: #ffc107; color: #ffd54f; }
   .fav-btn {
     background: transparent;
@@ -329,6 +354,11 @@
     <select id="industry-filter" title="Filter by industry">
       <option value="all">All industries</option>
     </select>
+    <form id="add-form" autocomplete="off">
+      <span id="add-status" role="status"></span>
+      <input id="add-input" type="text" placeholder="Add ticker" aria-label="Ticker to track" spellcheck="false" maxlength="12" />
+      <button id="add-btn" class="modal-btn" type="submit">Track</button>
+    </form>
   </div>
 
   <div id="table-wrap">

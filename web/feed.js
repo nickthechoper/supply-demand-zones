@@ -288,6 +288,46 @@ function render() {
   renderTable();
 }
 
+function trackTag(ticker) {
+  if (tracked.has(ticker)) return ' <span class="tag tracked">Tracked</span>';
+  return ` <span class="tag track" role="button" tabindex="0" data-track="${esc(ticker)}" title="Add ${esc(ticker)} to your tracked tickers">+ Track</span>`;
+}
+
+async function trackTicker(el) {
+  const ticker = el.dataset.track;
+  if (el.dataset.busy) return;
+  el.dataset.busy = '1';
+  el.textContent = 'Adding…';
+  try {
+    const resp = await fetch('/api/symbols', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: ticker }),
+    });
+    if (!resp.ok) throw new Error((await resp.text()).trim());
+    const data = await resp.json();
+    tracked.add(data.symbol);
+    tracked.add(ticker);
+    renderControls();
+    render();
+  } catch (err) {
+    delete el.dataset.busy;
+    el.textContent = '+ Track';
+    alert(`Could not track ${ticker}: ${err.message}`);
+  }
+}
+
+function onTrackEvent(e) {
+  const el = e.target.closest('[data-track]');
+  if (!el || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  trackTicker(el);
+}
+
+resultEl.addEventListener('click', onTrackEvent, true);
+resultEl.addEventListener('keydown', onTrackEvent, true);
+
 function renderLeaders(id, list, side) {
   const el = document.getElementById(id);
   const top = list.slice(0, LEADERS);
@@ -302,7 +342,7 @@ function renderLeaders(id, list, side) {
       <span class="sym">${esc(c.ticker)}</span>
       <span class="co">${esc(c.company)}</span>
       <span class="amt num ${side === 'buy' ? 'buy-text' : 'sell-text'}">${fmtShort(c[side])}</span>
-      <span class="meta">${plural(people.size, 'insider')}${people.size >= 2 ? ` <span class="tag cluster ${side}">Cluster</span>` : ''}${tracked.has(c.ticker) ? ' <span class="tag tracked">Tracked</span>' : ''}<span class="bar"><i style="width:${(c[side] / max) * 100}%;background:var(--${side})"></i></span></span>
+      <span class="meta">${plural(people.size, 'insider')}${people.size >= 2 ? ` <span class="tag cluster ${side}">Cluster</span>` : ''}${trackTag(c.ticker)}<span class="bar"><i style="width:${(c[side] / max) * 100}%;background:var(--${side})"></i></span></span>
     </button></li>`;
   }).join('');
   el.querySelectorAll('button[data-ticker]').forEach(b => b.addEventListener('click', () => {
@@ -383,7 +423,7 @@ function renderTable() {
         <span class="secondary">${filedLabel}</span>
       </td>
       <td class="l company">
-        <span class="primary"><a class="sym" href="insider.html?symbol=${sym}" title="All ${esc(t.ticker)} insider trades">${esc(t.ticker)}</a>${tracked.has(t.ticker) ? ' <span class="tag tracked">Tracked</span>' : ''}</span>
+        <span class="primary"><a class="sym" href="insider.html?symbol=${sym}" title="All ${esc(t.ticker)} insider trades">${esc(t.ticker)}</a>${trackTag(t.ticker)}</span>
         <span class="secondary" title="${esc(t.company)}">${esc(t.company)}</span>
       </td>
       <td class="l person">

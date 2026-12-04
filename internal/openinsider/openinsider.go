@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ const (
 	smallDays    = 3
 
 	WindowDays = 730
+	latestRows = 5000
 )
 
 type Trade struct {
@@ -217,18 +219,27 @@ func refreshLatest() {
 }
 
 func fetchLatest(days int) ([]Trade, error) {
-	url := fmt.Sprintf("http://openinsider.com/screener?s=&fd=%d&td=0&cnt=5000&xp=1&xs=1", days)
-	var body []byte
-	var err error
-	for i := 0; i < attempts; i++ {
-		if body, err = get(url); err == nil {
-			break
+	var all []Trade
+	for _, kind := range []string{"xp", "xs"} {
+		url := fmt.Sprintf("http://openinsider.com/screener?s=&fd=%d&td=0&cnt=%d&%s=1", days, latestRows, kind)
+		var body []byte
+		var err error
+		for i := 0; i < attempts; i++ {
+			if body, err = get(url); err == nil {
+				break
+			}
 		}
+		if err != nil {
+			return nil, fmt.Errorf("fetching latest openinsider trades: %w", err)
+		}
+		trades := parse(string(body))
+		if len(trades) >= latestRows {
+			log.Printf("warning: openinsider returned the %d-row maximum for %s over %d days, so the oldest filings are cut off", latestRows, kind, days)
+		}
+		all = append(all, trades...)
 	}
-	if err != nil {
-		return nil, fmt.Errorf("fetching latest openinsider trades: %w", err)
-	}
-	return parse(string(body)), nil
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Filed > all[j].Filed })
+	return all, nil
 }
 
 func filedWithin(trades []Trade, days int) []Trade {

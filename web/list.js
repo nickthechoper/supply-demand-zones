@@ -281,7 +281,7 @@ function sortRows(list) {
 const ORDER_KEY = 'list.columnOrder';
 
 const COLUMNS = [
-  { id: 'symbol', label: 'Symbol', left: true, tdClass: () => 'symbol', cell: r => `${favButton(r)}<a class="cell-link" href="chart.html?symbol=${encodeURIComponent(r.symbol)}">${r.symbol}</a>` },
+  { id: 'symbol', label: 'Symbol', left: true, tdClass: () => 'symbol', cell: r => `${favButton(r)}<a class="cell-link" href="chart.html?symbol=${encodeURIComponent(r.symbol)}">${r.symbol}</a><button class="remove-btn" type="button" title="Stop tracking ${escapeHtml(r.symbol)}" aria-label="Stop tracking ${escapeHtml(r.symbol)}">×</button>` },
   { id: 'name', label: 'Name', left: true, tdClass: () => 'name', cell: r => r.name || '' },
   { id: 'aiTheme', label: 'AI Theme', left: true, cell: r => r.aiTheme ? `<span class="theme-pill">${escapeHtml(r.aiTheme)}</span>` : '–' },
   { id: 'sector', label: 'Sector', left: true, tdClass: () => 'sector', cell: r => filterButton('sector', r.sector, sectorFilter) },
@@ -431,6 +431,7 @@ tableBodyEl.addEventListener('click', e => {
   const symbol = e.target.closest('tr')?.dataset.symbol;
   if (e.target.closest('.note-btn')) return openNote(symbol);
   if (e.target.closest('.fav-btn')) return toggleFavorite(symbol);
+  if (e.target.closest('.remove-btn')) return removeSymbol(symbol);
   const filterBtn = e.target.closest('.filter-link');
   if (filterBtn) applyCellFilter(filterBtn.dataset.filter, filterBtn.dataset.value);
 });
@@ -506,9 +507,59 @@ function carrySymbol() {
   document.getElementById('insider-link').href = `insider.html?symbol=${enc}`;
 }
 
+const addFormEl = document.getElementById('add-form');
+const addInputEl = document.getElementById('add-input');
+const addStatusEl = document.getElementById('add-status');
+const addBtnEl = document.getElementById('add-btn');
+
+function setAddStatus(msg, error = false) {
+  addStatusEl.textContent = msg;
+  addStatusEl.classList.toggle('error', error);
+}
+
+addFormEl.addEventListener('submit', async e => {
+  e.preventDefault();
+  const symbol = addInputEl.value.trim().toUpperCase();
+  if (!symbol) return;
+  addBtnEl.disabled = true;
+  setAddStatus(`Fetching ${symbol}…`);
+  try {
+    const resp = await fetch('/api/symbols', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol }),
+    });
+    if (!resp.ok) throw new Error((await resp.text()).trim());
+    const data = await resp.json();
+    addInputEl.value = '';
+    setAddStatus(data.added ? `Tracking ${data.symbol}. Fundamentals, insider and short data follow in the background.` : `${data.symbol} is already tracked.`);
+    await loadRows();
+  } catch (err) {
+    setAddStatus(err.message, true);
+  } finally {
+    addBtnEl.disabled = false;
+  }
+});
+
+async function removeSymbol(symbol) {
+  if (!confirm(`Stop tracking ${symbol}? Its notes and favorite are removed; downloaded prices stay cached.`)) return;
+  const resp = await fetch(`/api/symbols?symbol=${encodeURIComponent(symbol)}`, { method: 'DELETE' });
+  if (!resp.ok) {
+    alert(`Could not remove ${symbol}: ${(await resp.text()).trim()}`);
+    return;
+  }
+  rows = rows.filter(r => r.symbol !== symbol);
+  setAddStatus(`Stopped tracking ${symbol}.`);
+  render();
+}
+
 async function init() {
   carrySymbol();
   renderHead();
+  await loadRows();
+}
+
+async function loadRows() {
   const resp = await fetch('/api/screener');
   if (!resp.ok) {
     emptyNoteEl.textContent = `Error: ${await resp.text()}`;
@@ -524,8 +575,13 @@ async function init() {
   }));
   if (data.shortSpikePts) shortSpikePts = data.shortSpikePts;
   const count = key => rows.filter(r => r[key]).length;
+  themeFilterEl.querySelectorAll('option:not([value="all"]):not([value="ai"]):not([value="non-ai"])').forEach(o => o.remove());
+  sectorFilterEl.querySelectorAll('option:not([value="all"])').forEach(o => o.remove());
   fillFilterOptions(themeFilterEl, (data.aiThemes || []).filter(t => rows.some(r => r.aiTheme === t)));
   fillFilterOptions(sectorFilterEl, [...new Set(rows.map(r => r.sector).filter(Boolean))].sort());
+  sectorFilterEl.value = sectorFilter;
+  if (sectorFilterEl.value !== sectorFilter) sectorFilter = sectorFilterEl.value = 'all';
+  themeFilterEl.value = themeFilter;
   refreshIndustryOptions();
   themeFilterEl.querySelector('[value="ai"]').textContent = `All AI (${count('aiTheme')})`;
   render();
