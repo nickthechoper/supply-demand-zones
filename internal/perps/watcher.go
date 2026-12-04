@@ -2,6 +2,7 @@ package perps
 
 import (
 	"context"
+	"errors"
 	"log"
 	"math"
 	"slices"
@@ -32,7 +33,13 @@ type Snapshot struct {
 	Err       string
 }
 
+type CandleStore interface {
+	LoadCandles(id int, since time.Time) ([]Candle, error)
+	SaveCandles(id int, candles []Candle, keepFrom time.Time) error
+}
+
 type Config struct {
+	Store    CandleStore
 	Client   *Client
 	Params   rsi.Params
 	Symbols  []string
@@ -123,9 +130,30 @@ func (w *Watcher) refresh(ctx context.Context) {
 			a.Price = parse(t.MarkPrice)
 			a.FundingRate = parse(t.FundingRate)
 		}
-		candles, err := w.cfg.Client.Candles(ctx, in.ID, since)
+		cached := prev[in.ID].Candles
+		if len(cached) == 0 && w.cfg.Store != nil {
+			if stored, err := w.cfg.Store.LoadCandles(in.ID, since); err != nil {
+				log.Printf("perps: loading cached candles for %s: %v", in.Name(), err)
+			} else {
+				cached = stored
+			}
+		}
+		from := since
+		if n := len(cached); n > 0 {
+			from = cached[n-1].Time
+		}
+		fetched, err := w.cfg.Client.Candles(ctx, in.ID, from)
+		candles := mergeCandles(cached, fetched, since)
+		if err == nil && len(candles) == 0 {
+			err = errNoCandles
+		}
 		if ctx.Err() != nil {
 			return
+		}
+		if err == nil && w.cfg.Store != nil {
+			if saveErr := w.cfg.Store.SaveCandles(in.ID, fetched, since); saveErr != nil {
+				log.Printf("perps: caching candles for %s: %v", in.Name(), saveErr)
+			}
 		}
 		if err != nil {
 			log.Printf("perps: candles for %s: %v", in.Name(), err)
@@ -154,6 +182,22 @@ func (w *Watcher) refresh(ctx context.Context) {
 	if w.cfg.OnUpdate != nil {
 		w.cfg.OnUpdate(snap)
 	}
+}
+
+var errNoCandles = errors.New("no candles returned")
+
+func mergeCandles(cached, fetched []Candle, since time.Time) []Candle {
+	out := make([]Candle, 0, len(cached)+len(fetched))
+	for _, c := range cached {
+		if c.Time.Before(since) {
+			continue
+		}
+		if len(fetched) > 0 && !c.Time.Before(fetched[0].Time) {
+			break
+		}
+		out = append(out, c)
+	}
+	return append(out, fetched...)
 }
 
 func Evaluate(a Asset, candles []Candle, p rsi.Params, now time.Time) Asset {

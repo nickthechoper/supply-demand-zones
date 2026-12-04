@@ -16,12 +16,14 @@ import (
 	"time"
 
 	"supplydemand/internal/alert"
+	"supplydemand/internal/boj"
 	"supplydemand/internal/mail"
 	"supplydemand/internal/openinsider"
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
 	"supplydemand/internal/server"
 	"supplydemand/internal/store"
+	"supplydemand/internal/tic"
 	"supplydemand/internal/worker"
 	"supplydemand/internal/zones"
 )
@@ -147,6 +149,8 @@ func main() {
 
 	worker.BackfillNames(st, trackedSymbols)
 	openinsider.UseLatestStore(st.LatestInsider, st.SetLatestInsider)
+	boj.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("boj_flows") }, func(b []byte) error { return st.SetBlob("boj_flows", b) })
+	tic.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("tic_flows") }, func(b []byte) error { return st.SetBlob("tic_flows", b) })
 
 	var afterBars, afterBonds, afterInsider func(symbol string)
 	var afterPerps func(perps.Snapshot)
@@ -248,6 +252,7 @@ func main() {
 	var perpsWatcher *perps.Watcher
 	if *perpsOn {
 		perpsWatcher = perps.NewWatcher(perps.Config{
+			Store: st,
 			Params: rsi.Params{
 				Period:   *perpsRSIPeriod,
 				MAPeriod: *perpsMAPeriod,
