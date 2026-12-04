@@ -13,10 +13,12 @@ import (
 
 type fakeMailer struct {
 	subjects []string
+	messages []mail.Message
 }
 
 func (f *fakeMailer) Send(m mail.Message) error {
 	f.subjects = append(f.subjects, m.Subject)
+	f.messages = append(f.messages, m)
 	return nil
 }
 
