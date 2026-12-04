@@ -4,8 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -83,7 +85,25 @@ var (
 	mu       sync.Mutex
 	cached   *Flows
 	cachedAt time.Time
+
+	storeLoad func() ([]byte, time.Time, bool)
+	storeSave func([]byte) error
 )
+
+func UseStore(load func() ([]byte, time.Time, bool), save func([]byte) error) {
+	mu.Lock()
+	defer mu.Unlock()
+	storeLoad, storeSave = load, save
+	if cached != nil || load == nil {
+		return
+	}
+	if data, at, ok := load(); ok {
+		var f Flows
+		if json.Unmarshal(data, &f) == nil {
+			cached, cachedAt = &f, at
+		}
+	}
+}
 
 func JapaneseDebtFlows() (*Flows, error) {
 	mu.Lock()
@@ -100,6 +120,10 @@ func JapaneseDebtFlows() (*Flows, error) {
 		}
 	}
 	if err != nil {
+		if cached != nil {
+			log.Printf("boj: refresh failed, serving stored copy: %v", err)
+			return cached, nil
+		}
 		return nil, fmt.Errorf("fetching BOJ balance of payments: %w", err)
 	}
 
@@ -109,6 +133,13 @@ func JapaneseDebtFlows() (*Flows, error) {
 	}
 	flows.FetchedAt = time.Now().Unix()
 	cached, cachedAt = flows, time.Now()
+	if storeSave != nil {
+		if blob, err := json.Marshal(flows); err == nil {
+			if err := storeSave(blob); err != nil {
+				log.Printf("boj: storing flows: %v", err)
+			}
+		}
+	}
 	return flows, nil
 }
 

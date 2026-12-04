@@ -11,6 +11,7 @@ import (
 
 	"supplydemand/internal/finra"
 	"supplydemand/internal/openinsider"
+	"supplydemand/internal/perps"
 	"supplydemand/internal/yahoo"
 )
 
@@ -187,6 +188,31 @@ func Open(path string) (*Store, error) {
 		)
 	`); err != nil {
 		return nil, fmt.Errorf("creating perp_alerts table: %w", err)
+	}
+
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS perp_candles (
+			instrument_id INTEGER NOT NULL,
+			ts            INTEGER NOT NULL,
+			open          REAL NOT NULL,
+			high          REAL NOT NULL,
+			low           REAL NOT NULL,
+			close         REAL NOT NULL,
+			volume        REAL NOT NULL,
+			PRIMARY KEY (instrument_id, ts)
+		)
+	`); err != nil {
+		return nil, fmt.Errorf("creating perp_candles table: %w", err)
+	}
+
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS blobs (
+			key        TEXT PRIMARY KEY,
+			data       TEXT NOT NULL,
+			fetched_at INTEGER NOT NULL
+		)
+	`); err != nil {
+		return nil, fmt.Errorf("creating blobs table: %w", err)
 	}
 
 	return &Store{db: db}, nil
@@ -724,4 +750,77 @@ func (s *Store) PerpAlert(symbol string) (side string, sentAt time.Time, err err
 		return "", time.Time{}, err
 	}
 	return side, time.Unix(ts, 0), nil
+}
+
+func (s *Store) SetBlob(key string, data []byte) error {
+	_, err := s.db.Exec(`
+		INSERT INTO blobs (key, data, fetched_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET
+			data = excluded.data,
+			fetched_at = excluded.fetched_at
+	`, key, string(data), time.Now().Unix())
+	return err
+}
+
+func (s *Store) Blob(key string) ([]byte, time.Time, bool) {
+	var data string
+	var ts int64
+	if err := s.db.QueryRow(`SELECT data, fetched_at FROM blobs WHERE key = ?`, key).Scan(&data, &ts); err != nil {
+		return nil, time.Time{}, false
+	}
+	return []byte(data), time.Unix(ts, 0).UTC(), true
+}
+
+func (s *Store) SaveCandles(id int, candles []perps.Candle, keepFrom time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`
+		INSERT INTO perp_candles (instrument_id, ts, open, high, low, close, volume)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(instrument_id, ts) DO UPDATE SET
+			open = excluded.open,
+			high = excluded.high,
+			low = excluded.low,
+			close = excluded.close,
+			volume = excluded.volume
+	`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, c := range candles {
+		if _, err := stmt.Exec(id, c.Time.UnixMilli(), c.Open, c.High, c.Low, c.Close, c.Volume); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM perp_candles WHERE instrument_id = ? AND ts < ?`, id, keepFrom.UnixMilli()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) LoadCandles(id int, since time.Time) ([]perps.Candle, error) {
+	rows, err := s.db.Query(`
+		SELECT ts, open, high, low, close, volume FROM perp_candles
+		WHERE instrument_id = ? AND ts >= ? ORDER BY ts
+	`, id, since.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []perps.Candle
+	for rows.Next() {
+		var ts int64
+		var c perps.Candle
+		if err := rows.Scan(&ts, &c.Open, &c.High, &c.Low, &c.Close, &c.Volume); err != nil {
+			return nil, err
+		}
+		c.Time = time.UnixMilli(ts).UTC()
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }

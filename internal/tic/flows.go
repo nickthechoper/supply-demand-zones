@@ -3,8 +3,10 @@ package tic
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"regexp"
@@ -76,7 +78,25 @@ var (
 	mu       sync.Mutex
 	cached   *Flows
 	cachedAt time.Time
+
+	storeLoad func() ([]byte, time.Time, bool)
+	storeSave func([]byte) error
 )
+
+func UseStore(load func() ([]byte, time.Time, bool), save func([]byte) error) {
+	mu.Lock()
+	defer mu.Unlock()
+	storeLoad, storeSave = load, save
+	if cached != nil || load == nil {
+		return
+	}
+	if data, at, ok := load(); ok {
+		var f Flows
+		if json.Unmarshal(data, &f) == nil {
+			cached, cachedAt = &f, at
+		}
+	}
+}
 
 func USForeignBondFlows() (*Flows, error) {
 	mu.Lock()
@@ -93,6 +113,10 @@ func USForeignBondFlows() (*Flows, error) {
 		}
 	}
 	if err != nil {
+		if cached != nil {
+			log.Printf("tic: refresh failed, serving stored copy: %v", err)
+			return cached, nil
+		}
 		return nil, fmt.Errorf("fetching TIC SLT table 4: %w", err)
 	}
 
@@ -102,6 +126,13 @@ func USForeignBondFlows() (*Flows, error) {
 	}
 	flows.FetchedAt = time.Now().Unix()
 	cached, cachedAt = flows, time.Now()
+	if storeSave != nil {
+		if blob, err := json.Marshal(flows); err == nil {
+			if err := storeSave(blob); err != nil {
+				log.Printf("tic: storing flows: %v", err)
+			}
+		}
+	}
 	return flows, nil
 }
 
