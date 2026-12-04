@@ -14,6 +14,7 @@ import (
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
 	"supplydemand/internal/setups"
+	"supplydemand/internal/shortvol"
 	"supplydemand/internal/zones"
 )
 
@@ -31,24 +32,25 @@ type backtestAssetDTO struct {
 }
 
 type backtestResponse struct {
-	Market    string                    `json:"market"`
-	Signal    string                    `json:"signal"`
-	Single    bool                      `json:"single"`
-	BySignal  map[string]backtest.Stats `json:"bySignal"`
-	Hold      int                       `json:"hold"`
-	HoldLabel string                    `json:"holdLabel"`
-	FeePct    float64                   `json:"feePct"`
-	Stake     float64                   `json:"stake"`
-	Params    rsi.Params                `json:"params"`
-	RunAt     *int64                    `json:"runAt"`
-	From      *int64                    `json:"from"`
-	To        *int64                    `json:"to"`
-	Assets    int                       `json:"assets"`
-	Summary   backtest.Summary          `json:"summary"`
-	PerAsset  []backtestAssetDTO        `json:"perAsset"`
-	Trades    []backtest.Trade          `json:"trades"`
-	Truncated bool                      `json:"truncated"`
-	Error     string                    `json:"error,omitempty"`
+	Market     string                    `json:"market"`
+	Signal     string                    `json:"signal"`
+	Single     bool                      `json:"single"`
+	BySignal   map[string]backtest.Stats `json:"bySignal"`
+	Hold       int                       `json:"hold"`
+	HoldLabel  string                    `json:"holdLabel"`
+	FeePct     float64                   `json:"feePct"`
+	Stake      float64                   `json:"stake"`
+	ShortSpike float64                   `json:"shortSpikePts"`
+	Params     rsi.Params                `json:"params"`
+	RunAt      *int64                    `json:"runAt"`
+	From       *int64                    `json:"from"`
+	To         *int64                    `json:"to"`
+	Assets     int                       `json:"assets"`
+	Summary    backtest.Summary          `json:"summary"`
+	PerAsset   []backtestAssetDTO        `json:"perAsset"`
+	Trades     []backtest.Trade          `json:"trades"`
+	Truncated  bool                      `json:"truncated"`
+	Error      string                    `json:"error,omitempty"`
 }
 
 type backtestCache struct {
@@ -70,11 +72,12 @@ type backtestInput struct {
 	name, title string
 	bars        []backtest.Bar
 	buys        []setups.Buy
+	shorts      []shortvol.Day
 }
 
 var backtestSignals = map[string][]string{
 	"perps":  {"long", "both"},
-	"stocks": {"rsi", "demand", "insider", "all"},
+	"stocks": {"rsi", "demand", "insider", "shorts", "all"},
 }
 
 func holdLabel(market string, hold int) string {
@@ -125,7 +128,7 @@ func (s *Server) perpsBacktestInputs() ([]backtestInput, rsi.Params, string) {
 	return inputs, snap.Params, ""
 }
 
-func (s *Server) stocksBacktestInputs(insider bool) ([]backtestInput, rsi.Params, string) {
+func (s *Server) stocksBacktestInputs(insider, shorts bool) ([]backtestInput, rsi.Params, string) {
 	infos, err := s.store.ListSymbolInfo()
 	if err != nil {
 		return nil, s.config.StockRSI, err.Error()
@@ -152,6 +155,11 @@ func (s *Server) stocksBacktestInputs(insider bool) ([]backtestInput, rsi.Params
 		if insider {
 			if trades, _, ok, err := s.store.InsiderTrades(info.Symbol); err == nil && ok {
 				in.buys = setups.Buys(trades)
+			}
+		}
+		if shorts {
+			if days, err := s.store.ShortVolume(info.Symbol, backtestStockBars+shortvol.Baseline); err == nil {
+				in.shorts = days
 			}
 		}
 		inputs = append(inputs, in)
@@ -196,6 +204,13 @@ func (s *Server) entries(market, signal string, in backtestInput, p rsi.Params) 
 			out = append(out, e)
 		}
 	}
+	if (signal == "shorts" || signal == "all") && len(in.shorts) > 0 {
+		trapped, detail := setups.TrappedShorts(sbars, in.shorts, s.config.ShortSpike)
+		for _, e := range backtest.EdgeEntries(trapped, func(i int) string { return detail[i].Reason() }) {
+			e.Signal = "shorts"
+			out = append(out, e)
+		}
+	}
 	return out
 }
 
@@ -220,18 +235,19 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 
 	run := s.backtestRun(market, signal, single, hold)
 	resp := backtestResponse{
-		Market:    market,
-		Signal:    signal,
-		Single:    single,
-		BySignal:  map[string]backtest.Stats{},
-		Hold:      hold,
-		HoldLabel: holdLabel(market, hold),
-		FeePct:    fee,
-		Stake:     stake,
-		Params:    run.params,
-		Error:     run.err,
-		PerAsset:  []backtestAssetDTO{},
-		Trades:    []backtest.Trade{},
+		Market:     market,
+		Signal:     signal,
+		Single:     single,
+		BySignal:   map[string]backtest.Stats{},
+		Hold:       hold,
+		HoldLabel:  holdLabel(market, hold),
+		FeePct:     fee,
+		Stake:      stake,
+		ShortSpike: s.config.ShortSpike,
+		Params:     run.params,
+		Error:      run.err,
+		PerAsset:   []backtestAssetDTO{},
+		Trades:     []backtest.Trade{},
 	}
 	if run.err != "" {
 		writeJSON(w, "/api/backtest", resp)
@@ -280,7 +296,7 @@ func (s *Server) backtestRun(market, signal string, single bool, hold int) backt
 	var inputs []backtestInput
 	var run backtestCacheEntry
 	if market == "stocks" {
-		inputs, run.params, run.err = s.stocksBacktestInputs(signal == "insider" || signal == "all")
+		inputs, run.params, run.err = s.stocksBacktestInputs(signal == "insider" || signal == "all", signal == "shorts" || signal == "all")
 	} else {
 		inputs, run.params, run.err = s.perpsBacktestInputs()
 	}

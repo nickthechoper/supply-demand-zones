@@ -9,18 +9,20 @@ import (
 	"time"
 )
 
-// Fundamentals holds a handful of per-company metrics from Yahoo Finance's
-// quoteSummary API. Fields are nil when Yahoo doesn't report a value for
-// that symbol (e.g. no analyst PEG estimate).
 type Fundamentals struct {
-	PERatio            *float64 // trailing P/E
-	ForwardPERatio     *float64 // forward P/E, based on analyst EPS estimates
+	PERatio            *float64
+	ForwardPERatio     *float64
 	PEGRatio           *float64
-	PSRatio            *float64 // price/sales, trailing twelve months
-	RevenueGrowthPct   *float64 // trailing-twelve-month revenue vs. TTM one year ago, as a percentage
-	NetMarginPct       *float64 // trailing net profit margin, as a percentage
-	OperatingMarginPct *float64 // trailing (TTM) operating margin, as a percentage
-	ROICPct            *float64 // return on invested capital, TTM, as a percentage (approximated, see computeROIC)
+	PSRatio            *float64
+	RevenueGrowthPct   *float64
+	NetMarginPct       *float64
+	OperatingMarginPct *float64
+	ROICPct            *float64
+	SharesShort        *float64
+	SharesShortPrior   *float64
+	ShortPctFloat      *float64
+	ShortRatio         *float64
+	ShortDate          string
 }
 
 type ttmRevenueTimeseriesResponse struct {
@@ -45,10 +47,15 @@ type fundamentalsResponse struct {
 				PriceToSalesTrailing12Months quoteSummaryFloat `json:"priceToSalesTrailing12Months"`
 			} `json:"summaryDetail"`
 			DefaultKeyStatistics struct {
-				PegRatio          quoteSummaryFloat `json:"pegRatio"`
-				ForwardPE         quoteSummaryFloat `json:"forwardPE"`
-				BookValue         quoteSummaryFloat `json:"bookValue"`
-				SharesOutstanding quoteSummaryFloat `json:"sharesOutstanding"`
+				PegRatio              quoteSummaryFloat `json:"pegRatio"`
+				ForwardPE             quoteSummaryFloat `json:"forwardPE"`
+				BookValue             quoteSummaryFloat `json:"bookValue"`
+				SharesOutstanding     quoteSummaryFloat `json:"sharesOutstanding"`
+				SharesShort           quoteSummaryFloat `json:"sharesShort"`
+				SharesShortPriorMonth quoteSummaryFloat `json:"sharesShortPriorMonth"`
+				ShortPercentOfFloat   quoteSummaryFloat `json:"shortPercentOfFloat"`
+				ShortRatio            quoteSummaryFloat `json:"shortRatio"`
+				DateShortInterest     quoteSummaryDate  `json:"dateShortInterest"`
 			} `json:"defaultKeyStatistics"`
 			FinancialData struct {
 				RevenueGrowth    quoteSummaryFloat `json:"revenueGrowth"`
@@ -65,13 +72,8 @@ type fundamentalsResponse struct {
 	} `json:"quoteSummary"`
 }
 
-// assumedTaxRate approximates NOPAT for the ROIC calculation below. Yahoo's
-// free quoteSummary API doesn't expose an effective tax rate, so this uses
-// the flat US statutory corporate rate as a stand-in.
 const assumedTaxRate = 0.21
 
-// FetchFundamentals retrieves P/E, PEG, revenue growth, and net margin for
-// symbol from Yahoo Finance's quoteSummary API.
 func FetchFundamentals(symbol string) (Fundamentals, error) {
 	client, crumb, err := NewAuthedClient()
 	if err != nil {
@@ -80,9 +82,6 @@ func FetchFundamentals(symbol string) (Fundamentals, error) {
 	return FetchFundamentalsWithClient(client, crumb, symbol)
 }
 
-// FetchFundamentalsWithClient is FetchFundamentals against an already-authed
-// client/crumb pair, for callers fetching many symbols in a batch who want
-// to reuse one session instead of re-authenticating per symbol.
 func FetchFundamentalsWithClient(client *http.Client, crumb string, symbol string) (Fundamentals, error) {
 	dataURL := fmt.Sprintf(
 		"https://query1.finance.yahoo.com/v10/finance/quoteSummary/%s?modules=defaultKeyStatistics,financialData,summaryDetail&crumb=%s",
@@ -110,6 +109,12 @@ func FetchFundamentalsWithClient(client *http.Client, crumb string, symbol strin
 		ForwardPERatio: result.DefaultKeyStatistics.ForwardPE.Raw,
 		PEGRatio:       result.DefaultKeyStatistics.PegRatio.Raw,
 		PSRatio:        result.SummaryDetail.PriceToSalesTrailing12Months.Raw,
+	}
+	ks := result.DefaultKeyStatistics
+	f.SharesShort, f.SharesShortPrior, f.ShortRatio, f.ShortDate = ks.SharesShort.Raw, ks.SharesShortPriorMonth.Raw, ks.ShortRatio.Raw, ks.DateShortInterest.Fmt
+	if v := ks.ShortPercentOfFloat.Raw; v != nil {
+		pct := *v * 100
+		f.ShortPctFloat = &pct
 	}
 	if v := result.FinancialData.ProfitMargins.Raw; v != nil {
 		pct := *v * 100
@@ -141,11 +146,6 @@ func FetchFundamentalsWithClient(client *http.Client, crumb string, symbol strin
 	return f, nil
 }
 
-// fetchTTMRevenueSeries returns trailing-twelve-month revenue from one year
-// ago (oldest) and now (latest), the same methodology charting platforms
-// like TradingView use for YoY growth. This differs from Yahoo's own
-// financialData.revenueGrowth field, which compares only the most recent
-// single quarter against the same quarter a year ago.
 func fetchTTMRevenueSeries(client *http.Client, crumb string, symbol string) (oldest, latest *float64, err error) {
 	period2 := time.Now().Unix()
 	period1 := time.Now().AddDate(-2, 0, 0).Unix()
@@ -185,12 +185,6 @@ func fetchTTMRevenueSeries(client *http.Client, crumb string, symbol string) (ol
 	return oldest, latest, nil
 }
 
-// computeROIC approximates return on invested capital (TTM) as
-// NOPAT / invested capital, where NOPAT = EBIT * (1 - assumedTaxRate), EBIT
-// is derived from the operating margin and TTM revenue, and invested capital
-// is total debt plus total equity minus cash. Total equity is approximated
-// from book value per share * shares outstanding, since Yahoo's free API
-// doesn't expose a balance sheet equity line item directly.
 func computeROIC(operatingMarginPct, revenue, totalDebt, totalCash, bookValue, sharesOutstanding *float64) *float64 {
 	if operatingMarginPct == nil || revenue == nil || totalDebt == nil || totalCash == nil || bookValue == nil || sharesOutstanding == nil {
 		return nil
