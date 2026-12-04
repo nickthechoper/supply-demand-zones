@@ -53,8 +53,12 @@ func main() {
 	alertFromName := flag.String("alert-from-name", "Supply & Demand Dashboard", "sender display name for alert emails")
 	alertFrom := flag.String("alert-from", "", "sender address for alert emails (defaults to -alert-smtp-user)")
 	alertDepth := flag.Float64("alert-depth", 0.05, "how far up the demand zone, as a fraction of its height from the bottom, still counts as its low end")
-	alertBondSigma := flag.Float64("alert-bond-sigma", 3, "email when a company's headline bond yield moves this many times its typical move over 1 or 5 trading days (0 disables)")
+	alertBondSigma := flag.Float64("alert-bond-sigma", 3, "sharp jump rule: email when a company's headline bond yield moves this many times its typical move over 1 or 5 trading days (0 disables)")
 	alertBondMinBp := flag.Float64("alert-bond-min-bp", 50, "smallest bond yield move, in basis points, that can trigger a bond alert")
+	alertBondMinTrades := flag.Int("alert-bond-min-trades", 3, "sharp jump rule: trades the latest day needs before its yield counts")
+	alertBondTrendDays := flag.Int("alert-bond-trend-days", 10, "building trend rule: trading days in the trend window (0 disables)")
+	alertBondTrendSigma := flag.Float64("alert-bond-trend-sigma", 2, "building trend rule: times the typical move over the window the yield must move")
+	alertBondTrendShare := flag.Float64("alert-bond-trend-share", 0.6, "building trend rule: share of days in the window that must move the trend's way")
 	alertBondHistoryDays := flag.Int("alert-bond-history-days", 180, "days of bond trade history used to learn a bond's typical yield move")
 	smtpHost := flag.String("alert-smtp-host", "", "SMTP server host for alert emails, e.g. smtp.gmail.com")
 	smtpPort := flag.String("alert-smtp-port", "", "SMTP server port (465 uses implicit TLS, anything else uses STARTTLS when offered); defaults to the mail config, then 587")
@@ -210,18 +214,23 @@ func main() {
 				}
 				log.Printf("stock RSI LONG alerts enabled for %s", to)
 			}
-			if *alertBondSigma > 0 {
-				afterBonds = alert.NewBond(alert.BondConfig{
-					Store:       st,
-					Mailer:      sender,
-					To:          splitList(to),
-					CC:          splitList(*alertCC),
-					BCC:         splitList(*alertBCC),
-					Sigma:       *alertBondSigma,
-					MinMoveBp:   *alertBondMinBp,
-					HistoryDays: *alertBondHistoryDays,
-				}).Check
-				log.Printf("bond yield move alerts enabled for %s at %.1fx the typical move and at least %.0f bp", to, *alertBondSigma, *alertBondMinBp)
+			bondCfg := alert.BondConfig{
+				Store:       st,
+				Mailer:      sender,
+				To:          splitList(to),
+				CC:          splitList(*alertCC),
+				BCC:         splitList(*alertBCC),
+				Sigma:       *alertBondSigma,
+				MinMoveBp:   *alertBondMinBp,
+				MinTrades:   *alertBondMinTrades,
+				HistoryDays: *alertBondHistoryDays,
+				TrendDays:   *alertBondTrendDays,
+				TrendSigma:  *alertBondTrendSigma,
+				TrendShare:  *alertBondTrendShare,
+			}
+			if bondCfg.Enabled() {
+				afterBonds = alert.NewBond(bondCfg).Check
+				log.Printf("bond yield alerts enabled for %s: sharp jumps of %.1fx the typical move, building trends over %d days, at least %.0f bp", to, *alertBondSigma, *alertBondTrendDays, *alertBondMinBp)
 			}
 			if *perpsOn {
 				afterPerps = alert.NewPerps(alert.PerpsConfig{

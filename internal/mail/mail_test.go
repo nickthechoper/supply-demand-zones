@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -65,5 +66,61 @@ func TestSendRejectsBadInput(t *testing.T) {
 	}
 	if err := s.Send(Message{To: []string{"not an address"}, Text: "x"}); err == nil {
 		t.Fatal("expected error for invalid recipient")
+	}
+}
+
+func TestBuildInlineImage(t *testing.T) {
+	from := &netmail.Address{Address: "from@example.com"}
+	to := []*netmail.Address{{Address: "a@example.com"}}
+	img := []byte("\x89PNG fake image bytes that are long enough to wrap across more than one base64 line of seventy six")
+	raw := build(from, to, nil, Message{
+		Subject: "chart",
+		Text:    "plain",
+		HTML:    `<img src="cid:chart@x">`,
+		Inline:  []Inline{{ContentID: "chart@x", ContentType: "image/png", Filename: "chart.png", Data: img}},
+	})
+
+	msg, err := netmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	alt := multipart.NewReader(msg.Body, params["boundary"])
+	if _, err := alt.NextPart(); err != nil {
+		t.Fatal(err)
+	}
+	htmlPart, err := alt.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaType, relParams, err := mime.ParseMediaType(htmlPart.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/related" {
+		t.Fatalf("html part is %q, err %v", mediaType, err)
+	}
+	rel := multipart.NewReader(htmlPart, relParams["boundary"])
+	page, err := rel.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(quotedprintable.NewReader(page))
+	if string(body) != `<img src="cid:chart@x">` {
+		t.Fatalf("html = %q", body)
+	}
+	image, err := rel.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := image.Header.Get("Content-ID"); got != "<chart@x>" {
+		t.Fatalf("Content-ID = %q", got)
+	}
+	data, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, image))
+	if err != nil || !bytes.Equal(data, img) {
+		t.Fatalf("image bytes = %q, err %v", data, err)
+	}
+	if _, err := rel.NextPart(); err != io.EOF {
+		t.Fatalf("expected end of related parts, got %v", err)
 	}
 }

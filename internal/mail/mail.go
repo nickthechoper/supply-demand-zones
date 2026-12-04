@@ -1,10 +1,10 @@
-// Package mail sends email over authenticated SMTP.
 package mail
 
 import (
 	"bytes"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"mime"
@@ -25,6 +25,14 @@ type Message struct {
 	Subject string
 	Text    string
 	HTML    string
+	Inline  []Inline
+}
+
+type Inline struct {
+	ContentID   string
+	ContentType string
+	Filename    string
+	Data        []byte
 }
 
 type Sender struct {
@@ -181,13 +189,12 @@ func build(from *netmail.Address, to, cc []*netmail.Address, m Message) []byte {
 		header("Content-Type", fmt.Sprintf("multipart/alternative; boundary=%q", boundary))
 		buf.WriteString("\r\n")
 		writePart(&buf, boundary, "text/plain", m.Text)
-		writePart(&buf, boundary, "text/html", m.HTML)
+		fmt.Fprintf(&buf, "--%s\r\n", boundary)
+		writeHTML(&buf, m)
+		buf.WriteString("\r\n")
 		fmt.Fprintf(&buf, "--%s--\r\n", boundary)
 	case m.HTML != "":
-		header("Content-Type", "text/html; charset=utf-8")
-		header("Content-Transfer-Encoding", "quoted-printable")
-		buf.WriteString("\r\n")
-		writeQuotedPrintable(&buf, m.HTML)
+		writeHTML(&buf, m)
 	default:
 		header("Content-Type", "text/plain; charset=utf-8")
 		header("Content-Transfer-Encoding", "quoted-printable")
@@ -195,6 +202,36 @@ func build(from *netmail.Address, to, cc []*netmail.Address, m Message) []byte {
 		writeQuotedPrintable(&buf, m.Text)
 	}
 	return buf.Bytes()
+}
+
+func writeHTML(buf *bytes.Buffer, m Message) {
+	if len(m.Inline) == 0 {
+		buf.WriteString("Content-Type: text/html; charset=utf-8\r\n")
+		buf.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+		writeQuotedPrintable(buf, m.HTML)
+		return
+	}
+	boundary := newBoundary()
+	fmt.Fprintf(buf, "Content-Type: multipart/related; type=\"text/html\"; boundary=%q\r\n\r\n", boundary)
+	writePart(buf, boundary, "text/html", m.HTML)
+	for _, in := range m.Inline {
+		fmt.Fprintf(buf, "--%s\r\n", boundary)
+		fmt.Fprintf(buf, "Content-Type: %s; name=%q\r\n", in.ContentType, in.Filename)
+		buf.WriteString("Content-Transfer-Encoding: base64\r\n")
+		fmt.Fprintf(buf, "Content-ID: <%s>\r\n", in.ContentID)
+		fmt.Fprintf(buf, "Content-Disposition: inline; filename=%q\r\n\r\n", in.Filename)
+		writeBase64(buf, in.Data)
+	}
+	fmt.Fprintf(buf, "--%s--\r\n", boundary)
+}
+
+func writeBase64(buf *bytes.Buffer, data []byte) {
+	enc := base64.StdEncoding.EncodeToString(data)
+	for len(enc) > 76 {
+		buf.WriteString(enc[:76] + "\r\n")
+		enc = enc[76:]
+	}
+	buf.WriteString(enc + "\r\n")
 }
 
 func writePart(buf *bytes.Buffer, boundary, contentType, body string) {
