@@ -953,6 +953,20 @@ func (s *Store) SaveCandles(id int, candles []perps.Candle, keepFrom time.Time) 
 	return tx.Commit()
 }
 
+func (s *Store) PruneCandles(keep []int) error {
+	if len(keep) == 0 {
+		return nil
+	}
+	args := make([]any, len(keep))
+	marks := make([]string, len(keep))
+	for i, id := range keep {
+		args[i] = id
+		marks[i] = "?"
+	}
+	_, err := s.db.Exec(`DELETE FROM perp_candles WHERE instrument_id NOT IN (`+strings.Join(marks, ",")+`)`, args...)
+	return err
+}
+
 func (s *Store) LoadCandles(id int, since time.Time) ([]perps.Candle, error) {
 	rows, err := s.db.Query(`
 		SELECT ts, open, high, low, close, volume FROM perp_candles
