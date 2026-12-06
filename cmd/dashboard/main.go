@@ -65,7 +65,7 @@ func main() {
 	smtpUser := flag.String("alert-smtp-user", "", "SMTP username; the password comes from ALERT_SMTP_PASSWORD or the mail config")
 	mailConfigPath := flag.String("mail-config", "config/mail.json", "JSON file with SMTP user, pass, host and port; flags and ALERT_SMTP_PASSWORD override it")
 	perpsOn := flag.Bool("perps", true, "watch Polymarket perps on 4h candles for RSI long/short setups")
-	perpsSymbols := flag.String("perps-symbols", "", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty watches all)")
+	perpsSymbols := flag.String("perps-symbols", "BTC,ETH,XRP", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty watches all)")
 	perpsLow := flag.Float64("perps-rsi-low", 17, "RSI level that counts as oversold (long setups)")
 	perpsHigh := flag.Float64("perps-rsi-high", 83, "RSI level that counts as overbought (short setups)")
 	perpsRSIPeriod := flag.Int("perps-rsi-period", 14, "RSI length")
