@@ -36,6 +36,7 @@ type Snapshot struct {
 type CandleStore interface {
 	LoadCandles(id int, since time.Time) ([]Candle, error)
 	SaveCandles(id int, candles []Candle, keepFrom time.Time) error
+	PruneCandles(keep []int) error
 }
 
 type Config struct {
@@ -172,6 +173,16 @@ func (w *Watcher) refresh(ctx context.Context) {
 				return
 			case <-time.After(w.cfg.Pacing):
 			}
+		}
+	}
+
+	if w.cfg.Store != nil {
+		keep := make([]int, len(assets))
+		for i, a := range assets {
+			keep[i] = a.ID
+		}
+		if err := w.cfg.Store.PruneCandles(keep); err != nil {
+			log.Printf("perps: pruning cached candles: %v", err)
 		}
 	}
 
