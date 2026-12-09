@@ -17,7 +17,7 @@ go run ./cmd/dashboard -symbols-csv my-tickers.csv
 
 The CSV only needs a `Symbol` column. Symbols you add are remembered in the database.
 
-You can also add tickers while the dashboard runs, with no restart: type one into **Add ticker** on the list page, or click **+ Track** next to any company on the insider feed. Its price history downloads straight away, and the background worker fills in fundamentals, company data, insider trades, bonds and short volume within a minute or so. Hover a row on the list page and click **×** to stop tracking it. The worker refreshes prices every 5 minutes, insider trades and bonds every 6 hours, fundamentals every 12 hours and company data once a day, so a longer list does not multiply requests.
+You can also add tickers while the dashboard runs, with no restart: type one into **Add ticker** on the list page, or click **+ Track** next to any company on the insider feed. Its price history downloads straight away, and the background worker fills in fundamentals, company data, insider trades, bonds and short volume within a minute or so. The worker refreshes prices every 5 minutes, insider trades and bonds every 6 hours, fundamentals every 12 hours and company data once a day, so a longer list does not multiply requests.
 
 On Windows, `scripts/start-dashboard.ps1` rebuilds and launches the dashboard, which suits a startup task.
 

@@ -281,7 +281,7 @@ function sortRows(list) {
 const ORDER_KEY = 'list.columnOrder';
 
 const COLUMNS = [
-  { id: 'symbol', label: 'Symbol', left: true, tdClass: () => 'symbol', cell: r => `${favButton(r)}<a class="cell-link" href="chart.html?symbol=${encodeURIComponent(r.symbol)}">${r.symbol}</a><button class="remove-btn" type="button" title="Stop tracking ${escapeHtml(r.symbol)}" aria-label="Stop tracking ${escapeHtml(r.symbol)}">×</button>` },
+  { id: 'symbol', label: 'Symbol', left: true, tdClass: () => 'symbol', cell: r => `${favButton(r)}<a class="cell-link" href="chart.html?symbol=${encodeURIComponent(r.symbol)}">${r.symbol}</a>` },
   { id: 'name', label: 'Name', left: true, tdClass: () => 'name', cell: r => r.name || '' },
   { id: 'aiTheme', label: 'AI Theme', left: true, cell: r => r.aiTheme ? `<span class="theme-pill">${escapeHtml(r.aiTheme)}</span>` : '–' },
   { id: 'sector', label: 'Sector', left: true, tdClass: () => 'sector', cell: r => filterButton('sector', r.sector, sectorFilter) },
@@ -431,7 +431,6 @@ tableBodyEl.addEventListener('click', e => {
   const symbol = e.target.closest('tr')?.dataset.symbol;
   if (e.target.closest('.note-btn')) return openNote(symbol);
   if (e.target.closest('.fav-btn')) return toggleFavorite(symbol);
-  if (e.target.closest('.remove-btn')) return removeSymbol(symbol);
   const filterBtn = e.target.closest('.filter-link');
   if (filterBtn) applyCellFilter(filterBtn.dataset.filter, filterBtn.dataset.value);
 });
@@ -540,18 +539,6 @@ addFormEl.addEventListener('submit', async e => {
     addBtnEl.disabled = false;
   }
 });
-
-async function removeSymbol(symbol) {
-  if (!confirm(`Stop tracking ${symbol}? Its notes and favorite are removed; downloaded prices stay cached.`)) return;
-  const resp = await fetch(`/api/symbols?symbol=${encodeURIComponent(symbol)}`, { method: 'DELETE' });
-  if (!resp.ok) {
-    alert(`Could not remove ${symbol}: ${(await resp.text()).trim()}`);
-    return;
-  }
-  rows = rows.filter(r => r.symbol !== symbol);
-  setAddStatus(`Stopped tracking ${symbol}.`);
-  render();
-}
 
 async function init() {
   carrySymbol();
