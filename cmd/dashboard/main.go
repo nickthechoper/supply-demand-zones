@@ -77,7 +77,8 @@ func main() {
 	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
 	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")
 	perpsAlertShorts := flag.Bool("perps-alert-shorts", false, "also email SHORT perp setups (backtests showed shorts losing money)")
-	stockAlerts := flag.Bool("stock-alerts", true, "email daily RSI LONG setups for tracked stocks")
+	stockAlerts := flag.Bool("stock-alerts", true, "with -position-alerts=false, email daily RSI LONG setups for tracked stocks")
+	positionAlerts := flag.Bool("position-alerts", true, "email when a stock RSI LONG or deep demand position opens on the Running tab and on the day to sell it; replaces the older demand zone and stock RSI emails")
 	stockAlertHold := flag.Int("stock-alert-hold", 20, "trading days the stock alert emails suggest holding (the backtested holding time)")
 	perpsAlertHold := flag.Duration("perps-alert-hold", 24*time.Hour, "after a perp alert, stay quiet on that perp for this long (the backtested holding time)")
 	shortHistory := flag.Int("short-history-days", 730, "calendar days of FINRA daily short volume to keep downloaded for tracked stocks (0 disables)")
@@ -161,6 +162,7 @@ func main() {
 
 	var afterBars, afterBonds func(symbol string)
 	var afterPerps func(perps.Snapshot)
+	var positions *alert.PositionsChecker
 	mailCfg, err := mail.LoadConfig(*mailConfigPath)
 	if err != nil {
 		log.Fatalf("loading mail config: %v", err)
@@ -186,34 +188,46 @@ func main() {
 			log.Printf("email alerts disabled: %v", err)
 		default:
 			to := firstNonEmpty(*alertTo, sender.FromAddr)
-			afterBars = alert.New(alert.Config{
-				Store:    st,
-				Mailer:   sender,
-				To:       splitList(to),
-				CC:       splitList(*alertCC),
-				BCC:      splitList(*alertBCC),
-				Lookback: *lookback,
-				Params:   zones.Params{ThresholdPct: *threshold, Resolution: *resolution},
-				Depth:    *alertDepth,
-			}).Check
-			log.Printf("demand zone email alerts enabled for %s", to)
-			if *stockAlerts {
-				stocks := alert.NewStocks(alert.StocksConfig{
+			if *positionAlerts {
+				positions = alert.NewPositions(alert.PositionsConfig{
 					Store:        st,
 					Mailer:       sender,
 					To:           splitList(to),
 					CC:           splitList(*alertCC),
 					BCC:          splitList(*alertBCC),
-					Params:       stockRSIParams,
-					HoldDays:     *stockAlertHold,
 					DashboardURL: "http://localhost" + *addr + "/perps.html",
 				})
-				zonesCheck := afterBars
-				afterBars = func(symbol string) {
-					zonesCheck(symbol)
-					stocks.CheckRSI(symbol)
+				log.Printf("position open and sell emails enabled for %s", to)
+			} else {
+				afterBars = alert.New(alert.Config{
+					Store:    st,
+					Mailer:   sender,
+					To:       splitList(to),
+					CC:       splitList(*alertCC),
+					BCC:      splitList(*alertBCC),
+					Lookback: *lookback,
+					Params:   zones.Params{ThresholdPct: *threshold, Resolution: *resolution},
+					Depth:    *alertDepth,
+				}).Check
+				log.Printf("demand zone email alerts enabled for %s", to)
+				if *stockAlerts {
+					stocks := alert.NewStocks(alert.StocksConfig{
+						Store:        st,
+						Mailer:       sender,
+						To:           splitList(to),
+						CC:           splitList(*alertCC),
+						BCC:          splitList(*alertBCC),
+						Params:       stockRSIParams,
+						HoldDays:     *stockAlertHold,
+						DashboardURL: "http://localhost" + *addr + "/perps.html",
+					})
+					zonesCheck := afterBars
+					afterBars = func(symbol string) {
+						zonesCheck(symbol)
+						stocks.CheckRSI(symbol)
+					}
+					log.Printf("stock RSI LONG alerts enabled for %s", to)
 				}
-				log.Printf("stock RSI LONG alerts enabled for %s", to)
 			}
 			bondCfg := alert.BondConfig{
 				Store:       st,
@@ -332,6 +346,10 @@ func main() {
 		},
 	})
 
+	if positions != nil {
+		go supervise(ctx, "position emails", func() { runPositionEmails(ctx, srv, positions) })
+	}
+
 	httpServer := &http.Server{
 		Addr:    *addr,
 		Handler: srv.Routes(),
@@ -444,4 +462,20 @@ func importSymbolsCSV(st *store.Store, path string) (int, error) {
 	}
 
 	return count, nil
+}
+
+func runPositionEmails(ctx context.Context, srv *server.Server, positions *alert.PositionsChecker) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(15 * time.Minute):
+		}
+		list, err := srv.StockPositions()
+		if err != nil {
+			log.Printf("position emails: %v", err)
+			continue
+		}
+		positions.Check(list)
+	}
 }

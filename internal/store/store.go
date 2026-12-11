@@ -219,6 +219,12 @@ func Open(path string) (*Store, error) {
 			rate          REAL NOT NULL,
 			PRIMARY KEY (instrument_id, ts)
 		)`,
+		`CREATE TABLE IF NOT EXISTS position_alerts (
+			key       TEXT PRIMARY KEY,
+			opened    INTEGER NOT NULL,
+			sold      INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
 		`CREATE TABLE IF NOT EXISTS perp_funding_state (
 			instrument_id INTEGER PRIMARY KEY,
 			complete      INTEGER NOT NULL
@@ -1225,4 +1231,26 @@ func (s *Store) FundingRates(id int) ([]time.Time, []float64, error) {
 		rates = append(rates, r)
 	}
 	return times, rates, rows.Err()
+}
+
+func (s *Store) PositionAlert(key string) (opened, sold bool, err error) {
+	var o, sd int
+	err = s.db.QueryRow(`SELECT opened, sold FROM position_alerts WHERE key = ?`, key).Scan(&o, &sd)
+	if err == sql.ErrNoRows {
+		return false, false, nil
+	}
+	return o == 1, sd == 1, err
+}
+
+func (s *Store) SetPositionAlert(key string, opened, sold bool) error {
+	b := func(v bool) int {
+		if v {
+			return 1
+		}
+		return 0
+	}
+	_, err := s.db.Exec(`INSERT INTO position_alerts (key, opened, sold, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET opened = excluded.opened, sold = excluded.sold, updated_at = excluded.updated_at`,
+		key, b(opened), b(sold), time.Now().Unix())
+	return err
 }
