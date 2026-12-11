@@ -122,7 +122,7 @@ func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request) {
 		resp.Trades = append(resp.Trades, trades...)
 	}
 
-	trades, err := s.runningFor("stocks", "all", stocksHold,
+	trades, err := s.runningFor("stocks", "running", stocksHold,
 		func(name string) float64 {
 			if bars, err := s.store.LatestBars(name, 1); err == nil && len(bars) > 0 {
 				return bars[0].Close

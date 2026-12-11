@@ -219,6 +219,8 @@ func signalKinds(market, signal string) []string {
 		return []string{"rsi-both"}
 	case market == "perps":
 		return []string{"rsi-long"}
+	case signal == "running":
+		return []string{"rsi", "demand"}
 	case signal == "all":
 		return []string{"rsi", "demand", "shorts"}
 	}
