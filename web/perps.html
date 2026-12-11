@@ -107,6 +107,17 @@
   .bt-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
   @media (max-width: 900px) { .bt-grid { grid-template-columns: 1fr; } }
   .bt-scroll { max-height: 520px; overflow: auto; }
+  .bt-checks { margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); }
+  .bt-checks .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); margin-bottom: var(--space-2); }
+  .bt-checks .verdict { font-size: 18px; font-weight: 700; }
+  .bt-checks .verdict.good { color: var(--pos); }
+  .bt-checks .verdict.weak { color: #e3b341; }
+  .bt-checks .verdict.bad { color: var(--neg); }
+  .bt-checks ul { margin: 0 0 var(--space-3); padding-left: 18px; font-size: 13px; color: var(--muted); }
+  .bt-checks .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); }
+  .bt-checks h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .bt-checks .grid div { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .bt-checks .sub { font-size: 12px; color: var(--muted); }
   .progress { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; vertical-align: middle; margin-right: 6px; }
   .progress .fill { display: block; height: 100%; background: var(--supply); }
   .run-market { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--faint); }
@@ -281,6 +292,7 @@
       </div>
       <div class="bt-note muted" id="bt-note"></div>
       <div class="bt-stats" id="bt-stats"></div>
+      <div class="panel bt-checks hidden" id="bt-checks"></div>
       <div class="panel bt-equity">
         <div class="pane-title">Cumulative P&amp;L ($), by exit time</div>
         <div id="bt-equity-chart"></div>

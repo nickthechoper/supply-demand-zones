@@ -1206,3 +1206,23 @@ func (s *Store) PremiumStats(now time.Time) (map[int]PremiumStats, error) {
 	}
 	return out, rows.Err()
 }
+
+func (s *Store) FundingRates(id int) ([]time.Time, []float64, error) {
+	rows, err := s.db.Query(`SELECT ts, rate FROM perp_funding WHERE instrument_id = ? ORDER BY ts`, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var times []time.Time
+	var rates []float64
+	for rows.Next() {
+		var ts int64
+		var r float64
+		if err := rows.Scan(&ts, &r); err != nil {
+			return nil, nil, err
+		}
+		times = append(times, time.UnixMilli(ts).UTC())
+		rates = append(rates, r)
+	}
+	return times, rates, rows.Err()
+}

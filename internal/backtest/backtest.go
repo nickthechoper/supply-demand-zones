@@ -35,6 +35,7 @@ type Trade struct {
 	ReturnPct  float64   `json:"returnPct"`
 	Open       bool      `json:"open"`
 	Held       int       `json:"held"`
+	FundingPct float64   `json:"fundingPct"`
 	Reason     string    `json:"reason"`
 }
 

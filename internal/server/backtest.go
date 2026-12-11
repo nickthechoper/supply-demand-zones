@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"slices"
 	"sort"
@@ -50,6 +51,7 @@ type backtestResponse struct {
 	Summary    backtest.Summary          `json:"summary"`
 	PerAsset   []backtestAssetDTO        `json:"perAsset"`
 	Trades     []backtest.Trade          `json:"trades"`
+	Checks     *backtest.Checks          `json:"checks,omitempty"`
 	Truncated  bool                      `json:"truncated"`
 	Error      string                    `json:"error,omitempty"`
 }
@@ -83,9 +85,13 @@ type backtestCacheEntry struct {
 	from, to time.Time
 	titles   map[string]string
 	trades   []backtest.Trade
+	forward  map[string]backtest.Forward
+	covered  int
 }
 
 type backtestInput struct {
+	id          int
+	funding     backtest.Funding
 	name, title string
 	bars        []backtest.Bar
 	shorts      []shortvol.Day
@@ -139,7 +145,11 @@ func (s *Server) perpsBacktestInputs() ([]backtestInput, rsi.Params, string) {
 			}
 			bars = append(bars, backtest.Bar{Time: c.Time, High: c.High, Low: c.Low, Close: c.Close, Volume: c.Volume})
 		}
-		inputs = append(inputs, backtestInput{name: a.Name(), bars: bars})
+		in := backtestInput{id: a.ID, name: a.Name(), bars: bars}
+		if times, rates, err := s.store.FundingRates(a.ID); err == nil {
+			in.funding = backtest.NewFunding(times, rates)
+		}
+		inputs = append(inputs, in)
 	}
 	return inputs, snap.Params, ""
 }
@@ -358,6 +368,7 @@ func (s *Server) handleBacktest(w http.ResponseWriter, r *http.Request) {
 		all, resp.Truncated = all[:backtestMaxTrades], true
 	}
 	resp.Trades = all
+	resp.Checks = s.backtestChecks(market, signal, single, hold, fee, run)
 	writeJSON(w, "/api/backtest", resp)
 }
 
@@ -381,6 +392,7 @@ func (s *Server) backtestRun(market, signal string, single bool, hold int) backt
 		return run
 	}
 	run.titles = map[string]string{}
+	run.forward = map[string]backtest.Forward{}
 	for _, in := range inputs {
 		if len(in.bars) == 0 {
 			continue
@@ -393,6 +405,23 @@ func (s *Server) backtestRun(market, signal string, single bool, hold int) backt
 			run.to = last
 		}
 		trades := backtest.Run(in.name, "rsi", in.bars, s.entries(market, signal, in, run.params), hold, 0, single)
+		if market == "perps" {
+			for i := range trades {
+				t := &trades[i]
+				paid := in.funding.Sum(t.EntryTime.Add(perps.Interval), t.ExitTime.Add(perps.Interval)) * 100
+				if t.Side == rsi.Short {
+					paid = -paid
+				}
+				t.FundingPct = paid
+				t.ReturnPct -= paid
+				if in.funding.Covers(t.EntryTime) {
+					run.covered++
+				}
+			}
+		}
+		if len(trades) > 0 {
+			run.forward[in.name] = backtest.ForwardReturns(in.bars, hold, in.funding, perps.Interval)
+		}
 		if len(trades) > 0 && in.title != "" {
 			run.titles[in.name] = in.title
 		}
@@ -407,4 +436,39 @@ func (s *Server) backtestRun(market, signal string, single bool, hold int) backt
 	}
 	s.backtests.entries[key] = run
 	return run
+}
+
+const luckIterations = 2000
+
+func (s *Server) backtestChecks(market, signal string, single bool, hold int, fee float64, run backtestCacheEntry) *backtest.Checks {
+	trades := make([]backtest.Trade, len(run.trades))
+	for i, t := range run.trades {
+		t.ReturnPct -= 2 * fee
+		trades[i] = t
+	}
+	h := fnv.New64a()
+	fmt.Fprintf(h, "%s|%s|%t|%d", market, signal, single, hold)
+	c := backtest.Luck(trades, run.forward, fee, luckIterations, int64(h.Sum64()))
+	if market == "perps" && len(run.trades) > 0 {
+		c.FundingCovered = float64(run.covered) / float64(len(run.trades)) * 100
+	}
+	for _, nh := range []int{max(hold/2, 1), hold * 2} {
+		if nh == hold || nh > 100 {
+			continue
+		}
+		other := s.backtestRun(market, signal, single, nh)
+		nb := backtest.Neighbor{Hold: nh, Label: holdLabel(market, nh)}
+		for _, t := range other.trades {
+			if !t.Open {
+				nb.Trades++
+				nb.AvgPct += t.ReturnPct - 2*fee
+			}
+		}
+		if nb.Trades > 0 {
+			nb.AvgPct /= float64(nb.Trades)
+		}
+		c.Neighbors = append(c.Neighbors, nb)
+	}
+	c.Judge()
+	return &c
 }
