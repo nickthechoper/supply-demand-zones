@@ -65,7 +65,8 @@ func main() {
 	smtpUser := flag.String("alert-smtp-user", "", "SMTP username; the password comes from ALERT_SMTP_PASSWORD or the mail config")
 	mailConfigPath := flag.String("mail-config", "config/mail.json", "JSON file with SMTP user, pass, host and port; flags and ALERT_SMTP_PASSWORD override it")
 	perpsOn := flag.Bool("perps", true, "watch Polymarket perps on 4h candles for RSI long/short setups")
-	perpsSymbols := flag.String("perps-symbols", "BTC,ETH,XRP", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty watches all)")
+	perpsSymbols := flag.String("perps-symbols", "BTC,ETH,XRP", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty with no categories watches all)")
+	perpsCategories := flag.String("perps-categories", "equity", "comma-separated perp categories to watch in full on top of -perps-symbols, e.g. equity,index,pre_ipo")
 	perpsLow := flag.Float64("perps-rsi-low", 17, "RSI level that counts as oversold (long setups)")
 	perpsHigh := flag.Float64("perps-rsi-high", 83, "RSI level that counts as overbought (short setups)")
 	perpsRSIPeriod := flag.Int("perps-rsi-period", 14, "RSI length")
@@ -271,11 +272,12 @@ func main() {
 				Moves:    [3]int{1, 6, 42},
 				Unit:     "4h candles",
 			},
-			Symbols:  splitList(*perpsSymbols),
-			Refresh:  *perpsRefresh,
-			History:  *perpsHistory,
-			Pacing:   300 * time.Millisecond,
-			OnUpdate: afterPerps,
+			Symbols:    splitList(*perpsSymbols),
+			Categories: splitList(*perpsCategories),
+			Refresh:    *perpsRefresh,
+			History:    *perpsHistory,
+			Pacing:     300 * time.Millisecond,
+			OnUpdate:   afterPerps,
 		})
 		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
 	}
