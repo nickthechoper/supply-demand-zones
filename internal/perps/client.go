@@ -104,7 +104,33 @@ func (c *Client) Tickers(ctx context.Context) (map[int]Ticker, error) {
 	return out, nil
 }
 
+const maxCandlePages = 50
+
 func (c *Client) Candles(ctx context.Context, id int, since time.Time) ([]Candle, error) {
+	return c.CandlesBetween(ctx, id, since, time.Time{})
+}
+
+func (c *Client) CandlesBetween(ctx context.Context, id int, since, until time.Time) ([]Candle, error) {
+	var out []Candle
+	for range maxCandlePages {
+		page, more, err := c.candlePage(ctx, id, since)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, page...)
+		if !more || len(page) == 0 {
+			break
+		}
+		last := page[len(page)-1].Time
+		if !until.IsZero() && !last.Before(until) {
+			break
+		}
+		since = last.Add(time.Millisecond)
+	}
+	return out, nil
+}
+
+func (c *Client) candlePage(ctx context.Context, id int, since time.Time) ([]Candle, bool, error) {
 	q := url.Values{
 		"instrument_id":   {strconv.Itoa(id)},
 		"interval":        {intervalArg},
@@ -112,9 +138,10 @@ func (c *Client) Candles(ctx context.Context, id int, since time.Time) ([]Candle
 	}
 	var resp struct {
 		Data [][]json.RawMessage `json:"data"`
+		More bool                `json:"more"`
 	}
 	if err := c.get(ctx, "/klines", q, &resp); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]Candle, 0, len(resp.Data))
 	for _, row := range resp.Data {
@@ -123,13 +150,13 @@ func (c *Client) Candles(ctx context.Context, id int, since time.Time) ([]Candle
 		}
 		var ts int64
 		if err := json.Unmarshal(row[0], &ts); err != nil {
-			return nil, fmt.Errorf("candle time: %w", err)
+			return nil, false, fmt.Errorf("candle time: %w", err)
 		}
 		var vals [5]float64
 		for i := range vals {
 			v, err := number(row[i+1])
 			if err != nil {
-				return nil, fmt.Errorf("candle field %d: %w", i+1, err)
+				return nil, false, fmt.Errorf("candle field %d: %w", i+1, err)
 			}
 			vals[i] = v
 		}
@@ -142,7 +169,7 @@ func (c *Client) Candles(ctx context.Context, id int, since time.Time) ([]Candle
 			Volume: vals[4],
 		})
 	}
-	return out, nil
+	return out, resp.More, nil
 }
 
 func number(raw json.RawMessage) (float64, error) {
