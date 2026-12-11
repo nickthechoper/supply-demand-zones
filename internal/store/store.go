@@ -212,6 +212,34 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("creating perp_candles table: %w", err)
 	}
 
+	for _, ddl := range []string{
+		`CREATE TABLE IF NOT EXISTS perp_funding (
+			instrument_id INTEGER NOT NULL,
+			ts            INTEGER NOT NULL,
+			rate          REAL NOT NULL,
+			PRIMARY KEY (instrument_id, ts)
+		)`,
+		`CREATE TABLE IF NOT EXISTS perp_funding_state (
+			instrument_id INTEGER PRIMARY KEY,
+			complete      INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS perp_ticks (
+			instrument_id INTEGER NOT NULL,
+			ts            INTEGER NOT NULL,
+			mark          REAL NOT NULL,
+			idx           REAL NOT NULL,
+			funding       REAL NOT NULL,
+			open_interest REAL NOT NULL,
+			longs         INTEGER NOT NULL,
+			shorts        INTEGER NOT NULL,
+			PRIMARY KEY (instrument_id, ts)
+		)`,
+	} {
+		if _, err := db.Exec(ddl); err != nil {
+			return nil, fmt.Errorf("creating perp funding tables: %w", err)
+		}
+	}
+
 	if _, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS blobs (
 			key        TEXT PRIMARY KEY,
@@ -1023,6 +1051,158 @@ func (s *Store) LoadCandles(id int, since time.Time) ([]perps.Candle, error) {
 		}
 		c.Time = time.UnixMilli(ts).UTC()
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveFunding(id int, rates []perps.FundingRate) error {
+	if len(rates) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT INTO perp_funding (instrument_id, ts, rate) VALUES (?, ?, ?)
+		ON CONFLICT(instrument_id, ts) DO UPDATE SET rate = excluded.rate`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, r := range rates {
+		if _, err := stmt.Exec(id, r.Time.UnixMilli(), r.Rate); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) FundingRange(id int) (oldest, newest time.Time, err error) {
+	var lo, hi sql.NullInt64
+	if err := s.db.QueryRow(`SELECT MIN(ts), MAX(ts) FROM perp_funding WHERE instrument_id = ?`, id).Scan(&lo, &hi); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if lo.Valid {
+		oldest = time.UnixMilli(lo.Int64).UTC()
+	}
+	if hi.Valid {
+		newest = time.UnixMilli(hi.Int64).UTC()
+	}
+	return oldest, newest, nil
+}
+
+func (s *Store) FundingComplete(id int) (bool, error) {
+	var done int
+	err := s.db.QueryRow(`SELECT complete FROM perp_funding_state WHERE instrument_id = ?`, id).Scan(&done)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return done == 1, err
+}
+
+func (s *Store) SetFundingComplete(id int) error {
+	_, err := s.db.Exec(`INSERT INTO perp_funding_state (instrument_id, complete) VALUES (?, 1)
+		ON CONFLICT(instrument_id) DO UPDATE SET complete = 1`, id)
+	return err
+}
+
+func (s *Store) SavePerpTicks(ticks []perps.Tick) error {
+	if len(ticks) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO perp_ticks
+		(instrument_id, ts, mark, idx, funding, open_interest, longs, shorts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, t := range ticks {
+		if _, err := stmt.Exec(t.ID, t.Time.UnixMilli(), t.Mark, t.Index, t.Funding, t.OpenInterest, t.Longs, t.Shorts); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+type FundingStats struct {
+	Avg24h, Avg7d, Avg30d, AvgAll float64
+	Sum30d                        float64
+	Positive30d                   float64
+	Hours                         int
+	Since                         time.Time
+	Complete                      bool
+}
+
+func (s *Store) FundingStats(now time.Time) (map[int]FundingStats, error) {
+	d24 := now.Add(-24 * time.Hour).UnixMilli()
+	d7 := now.Add(-7 * 24 * time.Hour).UnixMilli()
+	d30 := now.Add(-30 * 24 * time.Hour).UnixMilli()
+	rows, err := s.db.Query(`
+		SELECT f.instrument_id,
+			COALESCE(AVG(CASE WHEN ts >= ? THEN rate END), 0),
+			COALESCE(AVG(CASE WHEN ts >= ? THEN rate END), 0),
+			COALESCE(AVG(CASE WHEN ts >= ? THEN rate END), 0),
+			AVG(rate),
+			COALESCE(SUM(CASE WHEN ts >= ? THEN rate END), 0),
+			COALESCE(AVG(CASE WHEN ts >= ? THEN (rate > 0) END), 0),
+			COUNT(*), MIN(ts), COALESCE(MAX(st.complete), 0)
+		FROM perp_funding f LEFT JOIN perp_funding_state st ON st.instrument_id = f.instrument_id
+		GROUP BY f.instrument_id`, d24, d7, d30, d30, d30)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]FundingStats{}
+	for rows.Next() {
+		var id, complete int
+		var since int64
+		var st FundingStats
+		if err := rows.Scan(&id, &st.Avg24h, &st.Avg7d, &st.Avg30d, &st.AvgAll, &st.Sum30d, &st.Positive30d, &st.Hours, &since, &complete); err != nil {
+			return nil, err
+		}
+		st.Since, st.Complete = time.UnixMilli(since).UTC(), complete == 1
+		out[id] = st
+	}
+	return out, rows.Err()
+}
+
+type PremiumStats struct {
+	Avg24h, Avg7d, MaxAbs7d float64
+	Ticks                   int
+	Since                   time.Time
+}
+
+func (s *Store) PremiumStats(now time.Time) (map[int]PremiumStats, error) {
+	d24 := now.Add(-24 * time.Hour).UnixMilli()
+	d7 := now.Add(-7 * 24 * time.Hour).UnixMilli()
+	rows, err := s.db.Query(`
+		SELECT instrument_id,
+			COALESCE(AVG(CASE WHEN ts >= ? THEN mark / idx - 1 END), 0),
+			COALESCE(AVG(CASE WHEN ts >= ? THEN mark / idx - 1 END), 0),
+			COALESCE(MAX(CASE WHEN ts >= ? THEN ABS(mark / idx - 1) END), 0),
+			COUNT(*), MIN(ts)
+		FROM perp_ticks WHERE idx > 0
+		GROUP BY instrument_id`, d24, d7, d7)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]PremiumStats{}
+	for rows.Next() {
+		var id int
+		var since int64
+		var st PremiumStats
+		if err := rows.Scan(&id, &st.Avg24h, &st.Avg7d, &st.MaxAbs7d, &st.Ticks, &since); err != nil {
+			return nil, err
+		}
+		st.Since = time.UnixMilli(since).UTC()
+		out[id] = st
 	}
 	return out, rows.Err()
 }

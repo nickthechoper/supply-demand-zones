@@ -19,9 +19,10 @@ const headingEl = document.getElementById('heading');
 const signalHeadEl = document.getElementById('signal-head');
 
 let tab = TABS[load(TAB_KEY, 'perps')] ? load(TAB_KEY, 'perps') : 'perps';
-let view = ['backtest', 'running'].includes(load('perps.view', 'signals')) ? load('perps.view', 'signals') : 'signals';
+let view = ['backtest', 'running', 'carry'].includes(load('perps.view', 'signals')) ? load('perps.view', 'signals') : 'signals';
 const backtestTabEl = document.getElementById('backtest-tab');
 const runningTabEl = document.getElementById('running-tab');
+const carryTabEl = document.getElementById('carry-tab');
 
 function showView(next) {
   view = next;
@@ -29,14 +30,19 @@ function showView(next) {
   document.getElementById('signals-view').classList.toggle('hidden', view !== 'signals');
   document.getElementById('backtest-view').classList.toggle('hidden', view !== 'backtest');
   document.getElementById('running-view').classList.toggle('hidden', view !== 'running');
+  document.getElementById('carry-view').classList.toggle('hidden', view !== 'carry');
   document.querySelector('.title-row .filters').classList.toggle('hidden', view !== 'signals');
   summaryEl.classList.toggle('hidden', view !== 'signals');
   backtestTabEl.setAttribute('aria-selected', String(view === 'backtest'));
   runningTabEl.setAttribute('aria-selected', String(view === 'running'));
+  carryTabEl.setAttribute('aria-selected', String(view === 'carry'));
   for (const b of tabButtons) b.setAttribute('aria-selected', String(view === 'signals' && b.dataset.tab === tab));
   if (view === 'backtest') {
     headingEl.textContent = 'Backtest · P&L from past signals';
     window.openBacktest?.();
+  } else if (view === 'carry') {
+    headingEl.textContent = 'Funding & premium · Polymarket perps';
+    window.openCarry?.();
   } else if (view === 'running') {
     headingEl.textContent = 'Running signals · open positions';
     window.openRunning?.();
@@ -477,6 +483,7 @@ async function refresh() {
 
 backtestTabEl.addEventListener('click', () => showView('backtest'));
 runningTabEl.addEventListener('click', () => showView('running'));
+carryTabEl.addEventListener('click', () => showView('carry'));
 
 refresh();
 setInterval(refresh, 60000);

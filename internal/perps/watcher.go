@@ -15,15 +15,19 @@ import (
 
 type Asset struct {
 	Instrument
-	Price       float64
-	FundingRate float64
-	Candles     []Candle
-	Closed      rsi.Signal
-	Live        rsi.Signal
-	RSI         []float64
-	RSIMA       []float64
-	LastClosed  time.Time
-	Err         string
+	Price        float64
+	IndexPrice   float64
+	FundingRate  float64
+	OpenInterest float64
+	Longs        int
+	Shorts       int
+	Candles      []Candle
+	Closed       rsi.Signal
+	Live         rsi.Signal
+	RSI          []float64
+	RSIMA        []float64
+	LastClosed   time.Time
+	Err          string
 }
 
 type Snapshot struct {
@@ -133,7 +137,10 @@ func (w *Watcher) refresh(ctx context.Context) {
 		a := Asset{Instrument: in}
 		if t, ok := tickers[in.ID]; ok {
 			a.Price = parse(t.MarkPrice)
+			a.IndexPrice = parse(t.IndexPrice)
 			a.FundingRate = parse(t.FundingRate)
+			a.OpenInterest = parse(t.OpenInterest)
+			a.Longs, a.Shorts = t.LongCount, t.ShortCount
 		}
 		cached := prev[in.ID].Candles
 		cold := len(cached) == 0
@@ -196,6 +203,18 @@ func (w *Watcher) refresh(ctx context.Context) {
 		}
 		if err := w.cfg.Store.PruneCandles(keep); err != nil {
 			log.Printf("perps: pruning cached candles: %v", err)
+		}
+	}
+
+	if ts, ok := w.cfg.Store.(TickStore); ok && len(tickers) > 0 {
+		var ticks []Tick
+		for _, a := range assets {
+			if _, live := tickers[a.ID]; live && a.Price > 0 {
+				ticks = append(ticks, Tick{ID: a.ID, Time: now, Mark: a.Price, Index: a.IndexPrice, Funding: a.FundingRate, OpenInterest: a.OpenInterest, Longs: a.Longs, Shorts: a.Shorts})
+			}
+		}
+		if err := ts.SavePerpTicks(ticks); err != nil {
+			log.Printf("perps: saving ticks: %v", err)
 		}
 	}
 
