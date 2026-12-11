@@ -295,6 +295,7 @@ func (s *Server) backtestRun(market, signal string, single bool, hold int) backt
 
 	var inputs []backtestInput
 	var run backtestCacheEntry
+	perpsReady := market != "stocks" || s.config.Perps == nil || !s.config.Perps.Snapshot().UpdatedAt.IsZero()
 	if market == "stocks" {
 		inputs, run.params, run.err = s.stocksBacktestInputs(signal == "insider" || signal == "all", signal == "shorts" || signal == "all")
 	} else {
@@ -322,6 +323,9 @@ func (s *Server) backtestRun(market, signal string, single bool, hold int) backt
 		run.trades = append(run.trades, trades...)
 	}
 	run.at = time.Now()
+	if !perpsReady {
+		return run
+	}
 	if s.backtests.entries == nil {
 		s.backtests.entries = map[string]backtestCacheEntry{}
 	}

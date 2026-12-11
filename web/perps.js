@@ -19,21 +19,27 @@ const headingEl = document.getElementById('heading');
 const signalHeadEl = document.getElementById('signal-head');
 
 let tab = TABS[load(TAB_KEY, 'perps')] ? load(TAB_KEY, 'perps') : 'perps';
-let view = load('perps.view', 'signals') === 'backtest' ? 'backtest' : 'signals';
+let view = ['backtest', 'running'].includes(load('perps.view', 'signals')) ? load('perps.view', 'signals') : 'signals';
 const backtestTabEl = document.getElementById('backtest-tab');
+const runningTabEl = document.getElementById('running-tab');
 
 function showView(next) {
   view = next;
   save('perps.view', view);
   document.getElementById('signals-view').classList.toggle('hidden', view !== 'signals');
   document.getElementById('backtest-view').classList.toggle('hidden', view !== 'backtest');
+  document.getElementById('running-view').classList.toggle('hidden', view !== 'running');
   document.querySelector('.title-row .filters').classList.toggle('hidden', view !== 'signals');
   summaryEl.classList.toggle('hidden', view !== 'signals');
   backtestTabEl.setAttribute('aria-selected', String(view === 'backtest'));
+  runningTabEl.setAttribute('aria-selected', String(view === 'running'));
   for (const b of tabButtons) b.setAttribute('aria-selected', String(view === 'signals' && b.dataset.tab === tab));
   if (view === 'backtest') {
     headingEl.textContent = 'Backtest · P&L from past signals';
     window.openBacktest?.();
+  } else if (view === 'running') {
+    headingEl.textContent = 'Running signals · open positions';
+    window.openRunning?.();
   } else {
     if (view === 'signals') headingEl.textContent = TABS[tab].heading;
   }
@@ -165,7 +171,7 @@ function render() {
   for (const th of headers) {
     th.setAttribute('aria-sort', th.dataset.key === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
   }
-  headingEl.textContent = TABS[tab].heading;
+  if (view === 'signals') headingEl.textContent = TABS[tab].heading;
   signalHeadEl.textContent = tab === 'stocks' ? 'Signal (closed day)' : 'Signal (closed 4h)';
   for (const b of document.querySelectorAll('[data-move]')) b.textContent = data.moveLabels?.[+b.dataset.move] ?? '';
   for (const el of document.querySelectorAll('.funding-col')) el.classList.toggle('off', tab !== 'perps');
@@ -471,6 +477,7 @@ async function refresh() {
 }
 
 backtestTabEl.addEventListener('click', () => showView('backtest'));
+runningTabEl.addEventListener('click', () => showView('running'));
 
 refresh();
 setInterval(refresh, 60000);

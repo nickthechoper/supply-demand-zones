@@ -107,6 +107,9 @@
   .bt-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
   @media (max-width: 900px) { .bt-grid { grid-template-columns: 1fr; } }
   .bt-scroll { max-height: 520px; overflow: auto; }
+  .progress { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; vertical-align: middle; margin-right: 6px; }
+  .progress .fill { display: block; height: 100%; background: var(--supply); }
+  .run-market { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--faint); }
   .bt-scroll thead th { position: sticky; top: 0; background: var(--panel); }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); cursor: pointer; }
@@ -190,6 +193,7 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="perps" aria-selected="true">Polymarket perps · 4h<span class="count" id="count-perps"></span></button>
       <button type="button" role="tab" data-tab="stocks" aria-selected="false">Your stocks · daily<span class="count" id="count-stocks"></span></button>
+      <button type="button" role="tab" id="running-tab" aria-selected="false">Running<span class="count" id="count-running"></span></button>
       <button type="button" role="tab" id="backtest-tab" aria-selected="false">Backtest</button>
     </div>
 
@@ -218,6 +222,21 @@
       <div class="empty hidden" id="empty">No assets match.</div>
       <div class="foot" id="foot"></div>
     </div>
+    </div>
+
+    <div id="running-view" class="hidden">
+      <div class="bt-controls">
+        <label>Signal <select id="run-signal"></select></label>
+      </div>
+      <div class="bt-note muted" id="run-note"></div>
+      <div class="bt-stats" id="run-stats"></div>
+      <div class="panel">
+        <table>
+          <thead><tr><th>Asset</th><th>Signal</th><th>Entered</th><th class="num">Entry</th><th class="num">Now</th><th class="num">Return</th><th class="num">Target</th><th>Sell</th><th class="num">Time left</th></tr></thead>
+          <tbody id="run-rows"></tbody>
+        </table>
+        <div class="empty hidden" id="run-empty"></div>
+      </div>
     </div>
 
     <div id="backtest-view" class="hidden">
@@ -264,5 +283,6 @@
   </main>
   <script src="perps.js"></script>
   <script src="backtest.js"></script>
+  <script src="running.js"></script>
 </body>
 </html>

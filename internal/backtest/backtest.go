@@ -34,6 +34,7 @@ type Trade struct {
 	ExitPrice  float64   `json:"exitPrice"`
 	ReturnPct  float64   `json:"returnPct"`
 	Open       bool      `json:"open"`
+	Held       int       `json:"held"`
 	Reason     string    `json:"reason"`
 }
 
@@ -95,7 +96,7 @@ func Run(asset, signal string, bars []Bar, entries []Entry, hold int, feePct flo
 			exit = len(bars) - 1
 			t.Open = true
 		}
-		t.ExitTime, t.ExitPrice = bars[exit].Time, bars[exit].Close
+		t.ExitTime, t.ExitPrice, t.Held = bars[exit].Time, bars[exit].Close, exit-e.I
 		t.ReturnPct = returnPct(t.Side, t.EntryPrice, t.ExitPrice) - 2*feePct
 		trades = append(trades, t)
 		busyUntil = exit
