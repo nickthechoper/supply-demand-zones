@@ -125,6 +125,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/rsi/stocks", s.handleStocksRSI)
 	mux.HandleFunc("/api/backtest", s.handleBacktest)
 	mux.HandleFunc("/api/running", s.handleRunning)
+	mux.HandleFunc("/api/perps/carry", s.handleCarry)
 	mux.HandleFunc("/api/shorts", s.handleShorts)
 	files := http.FileServer(http.Dir(s.config.WebDir))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

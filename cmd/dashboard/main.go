@@ -280,6 +280,8 @@ func main() {
 			OnUpdate:   afterPerps,
 		})
 		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
+		funding := &perps.FundingSyncer{Store: st, Watcher: perpsWatcher}
+		go supervise(ctx, "perps funding history", func() { funding.Run(ctx) })
 	}
 
 	workerWake := make(chan struct{}, 1)
