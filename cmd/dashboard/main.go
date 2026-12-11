@@ -25,7 +25,6 @@ import (
 	"supplydemand/internal/store"
 	"supplydemand/internal/tic"
 	"supplydemand/internal/worker"
-	"supplydemand/internal/zones"
 )
 
 var defaultPeers = map[string][]string{
@@ -53,13 +52,6 @@ func main() {
 	alertFromName := flag.String("alert-from-name", "Supply & Demand Dashboard", "sender display name for alert emails")
 	alertFrom := flag.String("alert-from", "", "sender address for alert emails (defaults to -alert-smtp-user)")
 	alertDepth := flag.Float64("alert-depth", 0.05, "how far up the demand zone, as a fraction of its height from the bottom, still counts as its low end")
-	alertBondSigma := flag.Float64("alert-bond-sigma", 3, "sharp jump rule: email when a company's headline bond yield moves this many times its typical move over 1 or 5 trading days (0 disables)")
-	alertBondMinBp := flag.Float64("alert-bond-min-bp", 50, "smallest bond yield move, in basis points, that can trigger a bond alert")
-	alertBondMinTrades := flag.Int("alert-bond-min-trades", 3, "sharp jump rule: trades the latest day needs before its yield counts")
-	alertBondTrendDays := flag.Int("alert-bond-trend-days", 10, "building trend rule: trading days in the trend window (0 disables)")
-	alertBondTrendSigma := flag.Float64("alert-bond-trend-sigma", 2, "building trend rule: times the typical move over the window the yield must move")
-	alertBondTrendShare := flag.Float64("alert-bond-trend-share", 0.6, "building trend rule: share of days in the window that must move the trend's way")
-	alertBondHistoryDays := flag.Int("alert-bond-history-days", 180, "days of bond trade history used to learn a bond's typical yield move")
 	smtpHost := flag.String("alert-smtp-host", "", "SMTP server host for alert emails, e.g. smtp.gmail.com")
 	smtpPort := flag.String("alert-smtp-port", "", "SMTP server port (465 uses implicit TLS, anything else uses STARTTLS when offered); defaults to the mail config, then 587")
 	smtpUser := flag.String("alert-smtp-user", "", "SMTP username; the password comes from ALERT_SMTP_PASSWORD or the mail config")
@@ -75,14 +67,8 @@ func main() {
 	perpsHistory := flag.Int("perps-history", 0, "4h candles kept per perp, used for RSI and backtests (0 keeps the full history the API has)")
 	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
 	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
-	perpsAlerts := flag.Bool("perps-alerts", false, "email perps 4h RSI setups (off by default: the signal failed the backtest checks)")
-	bondAlerts := flag.Bool("bond-alerts", false, "email sharp moves and building trends in company bond yields")
-	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")
-	perpsAlertShorts := flag.Bool("perps-alert-shorts", false, "also email SHORT perp setups (backtests showed shorts losing money)")
-	stockAlerts := flag.Bool("stock-alerts", true, "with -position-alerts=false, email daily RSI LONG setups for tracked stocks")
-	positionAlerts := flag.Bool("position-alerts", true, "email when a stock RSI LONG or deep demand position opens on the Running tab and on the day to sell it; replaces the older demand zone and stock RSI emails")
-	stockAlertHold := flag.Int("stock-alert-hold", 20, "trading days the stock alert emails suggest holding (the backtested holding time)")
-	perpsAlertHold := flag.Duration("perps-alert-hold", 24*time.Hour, "after a perp alert, stay quiet on that perp for this long (the backtested holding time)")
+	stockAlertHold := flag.Int("stock-alert-hold", 20, "trading days a stock position is held on the Running tab and in position emails (the backtested holding time)")
+	perpsAlertHold := flag.Duration("perps-alert-hold", 24*time.Hour, "how long a perps position is held on the Running tab (the backtested holding time)")
 	shortHistory := flag.Int("short-history-days", 730, "calendar days of FINRA daily short volume to keep downloaded for tracked stocks (0 disables)")
 	shortSpike := flag.Float64("short-spike-pts", 10, "points above its own 20-day average a stock's short volume share must reach to count as a spike")
 	flag.Parse()
@@ -162,8 +148,6 @@ func main() {
 	boj.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("boj_flows") }, func(b []byte) error { return st.SetBlob("boj_flows", b) })
 	tic.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("tic_flows") }, func(b []byte) error { return st.SetBlob("tic_flows", b) })
 
-	var afterBars, afterBonds func(symbol string)
-	var afterPerps func(perps.Snapshot)
 	var positions *alert.PositionsChecker
 	mailCfg, err := mail.LoadConfig(*mailConfigPath)
 	if err != nil {
@@ -190,85 +174,17 @@ func main() {
 			log.Printf("email alerts disabled: %v", err)
 		default:
 			to := firstNonEmpty(*alertTo, sender.FromAddr)
-			if *positionAlerts {
-				positions = alert.NewPositions(alert.PositionsConfig{
-					Store:        st,
-					Mailer:       sender,
-					To:           splitList(to),
-					CC:           splitList(*alertCC),
-					BCC:          splitList(*alertBCC),
-					DashboardURL: "http://localhost" + *addr + "/perps.html",
-				})
-				log.Printf("position open and sell emails enabled for %s", to)
-			} else {
-				afterBars = alert.New(alert.Config{
-					Store:    st,
-					Mailer:   sender,
-					To:       splitList(to),
-					CC:       splitList(*alertCC),
-					BCC:      splitList(*alertBCC),
-					Lookback: *lookback,
-					Params:   zones.Params{ThresholdPct: *threshold, Resolution: *resolution},
-					Depth:    *alertDepth,
-				}).Check
-				log.Printf("demand zone email alerts enabled for %s", to)
-				if *stockAlerts {
-					stocks := alert.NewStocks(alert.StocksConfig{
-						Store:        st,
-						Mailer:       sender,
-						To:           splitList(to),
-						CC:           splitList(*alertCC),
-						BCC:          splitList(*alertBCC),
-						Params:       stockRSIParams,
-						HoldDays:     *stockAlertHold,
-						DashboardURL: "http://localhost" + *addr + "/perps.html",
-					})
-					zonesCheck := afterBars
-					afterBars = func(symbol string) {
-						zonesCheck(symbol)
-						stocks.CheckRSI(symbol)
-					}
-					log.Printf("stock RSI LONG alerts enabled for %s", to)
-				}
-			}
-			bondCfg := alert.BondConfig{
-				Store:       st,
-				Mailer:      sender,
-				To:          splitList(to),
-				CC:          splitList(*alertCC),
-				BCC:         splitList(*alertBCC),
-				Sigma:       *alertBondSigma,
-				MinMoveBp:   *alertBondMinBp,
-				MinTrades:   *alertBondMinTrades,
-				HistoryDays: *alertBondHistoryDays,
-				TrendDays:   *alertBondTrendDays,
-				TrendSigma:  *alertBondTrendSigma,
-				TrendShare:  *alertBondTrendShare,
-			}
-			if *bondAlerts && bondCfg.Enabled() {
-				afterBonds = alert.NewBond(bondCfg).Check
-				log.Printf("bond yield alerts enabled for %s: sharp jumps of %.1fx the typical move, building trends over %d days, at least %.0f bp", to, *alertBondSigma, *alertBondTrendDays, *alertBondMinBp)
-			}
-			if *perpsOn && *perpsAlerts {
-				afterPerps = alert.NewPerps(alert.PerpsConfig{
-					Store:        st,
-					Mailer:       sender,
-					To:           splitList(to),
-					CC:           splitList(*alertCC),
-					BCC:          splitList(*alertBCC),
-					Watch:        *perpsAlertWatch,
-					Shorts:       *perpsAlertShorts,
-					Hold:         *perpsAlertHold,
-					DashboardURL: "http://localhost" + *addr + "/perps.html",
-				}).Check
-				log.Printf("perps 4h RSI alerts enabled for %s", to)
-			}
+			positions = alert.NewPositions(alert.PositionsConfig{
+				Store:        st,
+				Mailer:       sender,
+				To:           splitList(to),
+				CC:           splitList(*alertCC),
+				BCC:          splitList(*alertBCC),
+				DashboardURL: "http://localhost" + *addr + "/perps.html",
+			})
+			log.Printf("position open and sell emails enabled for %s", to)
 		}
 	}
-
-	afterBars = guardSymbol("demand zone and stock RSI alerts", afterBars)
-	afterBonds = guardSymbol("bond alerts", afterBonds)
-	afterPerps = guardValue("perps alerts", afterPerps)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -293,7 +209,6 @@ func main() {
 			Refresh:    *perpsRefresh,
 			History:    *perpsHistory,
 			Pacing:     300 * time.Millisecond,
-			OnUpdate:   afterPerps,
 		})
 		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
 		funding := &perps.FundingSyncer{Store: st, Watcher: perpsWatcher}
@@ -322,8 +237,6 @@ func main() {
 				Peers:      defaultPeers,
 				FetchRange: *fetchRange,
 				Pacing:     *fetchPacing,
-				AfterBars:  afterBars,
-				AfterBonds: afterBonds,
 				Wake:       workerWake,
 			})
 		})

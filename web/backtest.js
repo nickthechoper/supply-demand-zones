@@ -3,8 +3,8 @@ const BT_HOLDS = {
   stocks: [[1, '1 trading day'], [2, '2 trading days'], [3, '3 trading days'], [5, '1 week'], [10, '2 weeks'], [20, '1 month (20 days)'], [40, '2 months (40 days)']],
 };
 const BT_SIGNALS = {
-  perps: [['long', 'RSI LONG only (alerts)'], ['both', 'RSI LONG and SHORT']],
-  stocks: [['rsi', 'RSI LONG (alerts)'], ['demand', 'Deep demand zone'], ['shorts', 'Trapped shorts'], ['all', 'All three']],
+  perps: [['long', 'RSI LONG only'], ['both', 'RSI LONG and SHORT']],
+  stocks: [['rsi', 'RSI LONG'], ['demand', 'Deep demand zone'], ['shorts', 'Trapped shorts'], ['all', 'All three']],
 };
 const BT_SIGNAL_NAMES = { rsi: 'RSI LONG', demand: 'Deep demand', shorts: 'Trapped shorts' };
 const BT_KEY = 'backtest.settings.v2';
@@ -137,9 +137,9 @@ function btRender(d) {
   const ran = d.runAt ? `Run at ${new Date(d.runAt * 1000).toLocaleTimeString()}, refreshes every 5 minutes. ` : '';
   const unit = d.market === 'stocks' ? 'day' : '4h candle';
   const what = {
-    long: `the closed-${unit} RSI signal switches to LONG (the same moments an alert email goes out)`,
+    long: `the closed-${unit} RSI signal switches to LONG`,
     both: `the closed-${unit} RSI signal switches to LONG or SHORT`,
-    rsi: `the closed-${unit} RSI signal switches to LONG (the same moments an alert email goes out)`,
+    rsi: `the closed-${unit} RSI signal switches to LONG`,
     demand: 'the close first lands in the bottom of its volume demand zone',
     shorts: `the FINRA short volume share jumps ${d.shortSpikePts} or more points above its 20-day average on at least 1.5x average volume, yet the stock closes up`,
     all: 'any of RSI LONG, deep demand or trapped shorts starts',

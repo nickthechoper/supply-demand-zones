@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"supplydemand/internal/alert"
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
 	"supplydemand/internal/setups"
@@ -85,7 +84,7 @@ func perpSignal(s rsi.Signal) perpSignalDTO {
 	}
 	return perpSignalDTO{
 		Side:     s.Side,
-		Label:    alert.SideLabel(s.Side),
+		Label:    sideLabel(s.Side),
 		Reason:   s.Reason,
 		RSI:      perps.Finite(s.RSI),
 		RSIMA:    perps.Finite(s.RSIMA),
@@ -297,4 +296,20 @@ func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {
 		s.stockRSI.builtAt, s.stockRSI.resp = now, resp
 	}
 	writeJSON(w, "/api/rsi/stocks", resp)
+}
+
+func sideLabel(s rsi.Side) string {
+	switch s {
+	case rsi.Long:
+		return "LONG"
+	case rsi.Short:
+		return "SHORT"
+	case rsi.WatchLong:
+		return "Oversold, wait for turn"
+	case rsi.WatchShort:
+		return "Overbought, wait for turn"
+	case rsi.Insufficient:
+		return "Not enough data"
+	}
+	return "Neutral"
 }
