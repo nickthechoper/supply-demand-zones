@@ -75,6 +75,8 @@ func main() {
 	perpsHistory := flag.Int("perps-history", 0, "4h candles kept per perp, used for RSI and backtests (0 keeps the full history the API has)")
 	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
 	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
+	perpsAlerts := flag.Bool("perps-alerts", false, "email perps 4h RSI setups (off by default: the signal failed the backtest checks)")
+	bondAlerts := flag.Bool("bond-alerts", false, "email sharp moves and building trends in company bond yields")
 	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")
 	perpsAlertShorts := flag.Bool("perps-alert-shorts", false, "also email SHORT perp setups (backtests showed shorts losing money)")
 	stockAlerts := flag.Bool("stock-alerts", true, "with -position-alerts=false, email daily RSI LONG setups for tracked stocks")
@@ -243,11 +245,11 @@ func main() {
 				TrendSigma:  *alertBondTrendSigma,
 				TrendShare:  *alertBondTrendShare,
 			}
-			if bondCfg.Enabled() {
+			if *bondAlerts && bondCfg.Enabled() {
 				afterBonds = alert.NewBond(bondCfg).Check
 				log.Printf("bond yield alerts enabled for %s: sharp jumps of %.1fx the typical move, building trends over %d days, at least %.0f bp", to, *alertBondSigma, *alertBondTrendDays, *alertBondMinBp)
 			}
-			if *perpsOn {
+			if *perpsOn && *perpsAlerts {
 				afterPerps = alert.NewPerps(alert.PerpsConfig{
 					Store:        st,
 					Mailer:       sender,
