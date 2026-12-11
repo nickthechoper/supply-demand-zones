@@ -4,9 +4,9 @@ const BT_HOLDS = {
 };
 const BT_SIGNALS = {
   perps: [['long', 'RSI LONG only (alerts)'], ['both', 'RSI LONG and SHORT']],
-  stocks: [['rsi', 'RSI LONG (alerts)'], ['demand', 'Deep demand zone'], ['insider', 'Insider cluster buys'], ['shorts', 'Trapped shorts'], ['all', 'All four']],
+  stocks: [['rsi', 'RSI LONG (alerts)'], ['demand', 'Deep demand zone'], ['shorts', 'Trapped shorts'], ['all', 'All three']],
 };
-const BT_SIGNAL_NAMES = { rsi: 'RSI LONG', demand: 'Deep demand', insider: 'Insider cluster', shorts: 'Trapped shorts' };
+const BT_SIGNAL_NAMES = { rsi: 'RSI LONG', demand: 'Deep demand', shorts: 'Trapped shorts' };
 const BT_KEY = 'backtest.settings.v2';
 
 const btEls = {
@@ -115,20 +115,18 @@ function btRender(d) {
     both: `the closed-${unit} RSI signal switches to LONG or SHORT`,
     rsi: `the closed-${unit} RSI signal switches to LONG (the same moments an alert email goes out)`,
     demand: 'the close first lands in the bottom of its volume demand zone',
-    insider: 'a new insider purchase makes two or more insiders buying within 30 days',
     shorts: `the FINRA short volume share jumps ${d.shortSpikePts} or more points above its 20-day average on at least 1.5x average volume, yet the stock closes up`,
-    all: 'any of RSI LONG, deep demand, an insider cluster or trapped shorts starts',
+    all: 'any of RSI LONG, deep demand or trapped shorts starts',
   }[d.signal];
-  const rsiNote = ['demand', 'insider', 'shorts'].includes(d.signal) ? '' : ` RSI ${p.Period}, MA ${p.MAPeriod}, levels ${p.Low}/${p.High}, extreme window ${p.Window}.`;
-  const insiderNote = d.signal === 'insider' || d.signal === 'all' ? ' Insider filings only go back about two years.' : '';
+  const rsiNote = ['demand', 'shorts'].includes(d.signal) ? '' : ` RSI ${p.Period}, MA ${p.MAPeriod}, levels ${p.Low}/${p.High}, extreme window ${p.Window}.`;
   const shortsNote = d.signal === 'shorts' || d.signal === 'all' ? ' Short volume covers only trades reported to FINRA, and only as far back as the dashboard has downloaded.' : '';
   const overlap = d.single ? ' While a trade is open, new signals on the same asset are skipped.' : ' Signals that come while a trade is open on the same asset start extra, overlapping trades.';
-  btEls.note.textContent = `${ran}${d.assets} assets, ${span}. A trade opens at the close of every ${unit} where ${what}, and closes ${d.holdLabel} later at that ${unit}'s close.${overlap}${rsiNote}${insiderNote}${shortsNote} $${d.stake} per trade, ${d.feePct}% fee per side, no slippage or funding. ${s.openTrades ? `${s.openTrades} recent trade(s) still inside the hold period are left out.` : ''} Past results do not predict future ones.`;
+  btEls.note.textContent = `${ran}${d.assets} assets, ${span}. A trade opens at the close of every ${unit} where ${what}, and closes ${d.holdLabel} later at that ${unit}'s close.${overlap}${rsiNote}${shortsNote} $${d.stake} per trade, ${d.feePct}% fee per side, no slippage or funding. ${s.openTrades ? `${s.openTrades} recent trade(s) still inside the hold period are left out.` : ''} Past results do not predict future ones.`;
   const allCard = btCard('All trades', s.all, `<dt>Max drawdown</dt><dd class="neg">${btMoney(-s.maxDrawdown)}</dd>`);
   if (d.market === 'perps') {
     btEls.stats.innerHTML = allCard + btCard('LONG signals', s.long) + (d.signal === 'both' ? btCard('SHORT signals', s.short) : '');
   } else {
-    const keys = d.signal === 'all' ? ['rsi', 'demand', 'insider', 'shorts'] : [];
+    const keys = d.signal === 'all' ? ['rsi', 'demand', 'shorts'] : [];
     btEls.stats.innerHTML = allCard + keys.map(k => btCard(BT_SIGNAL_NAMES[k], d.bySignal?.[k] || { trades: 0 })).join('');
   }
 

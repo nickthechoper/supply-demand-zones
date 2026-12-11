@@ -220,7 +220,7 @@ func (s *Server) stockAsset(symbol, name string, now time.Time, full bool) (perp
 	if closedCount > 0 {
 		dto.LastClosed = unixPtr(bars[closedCount-1].Time)
 	}
-	dto.Setups = s.stockSetups(symbol, all, now)
+	dto.Setups = s.stockSetups(all)
 	if full {
 		points := make([]ohlc, len(bars))
 		for i, b := range bars {
@@ -231,7 +231,7 @@ func (s *Server) stockAsset(symbol, name string, now time.Time, full bool) (perp
 	return dto, nil
 }
 
-func (s *Server) stockSetups(symbol string, bars []yahoo.Bar, now time.Time) []string {
+func (s *Server) stockSetups(bars []yahoo.Bar) []string {
 	var out []string
 	if len(bars) > 0 {
 		z := s.zonesFromBars(bars)
@@ -239,12 +239,6 @@ func (s *Server) stockSetups(symbol string, bars []yahoo.Bar, now time.Time) []s
 		if z.DemandReached && last >= z.DemandBtm && last <= z.DemandBtm+(z.DemandTop-z.DemandBtm)*s.config.DeepDemand {
 			out = append(out, "deep-demand")
 		}
-	}
-	trades, _, ok, err := s.store.InsiderTrades(symbol)
-	if err != nil {
-		log.Printf("stocks rsi: loading insider trades for %s: %v", symbol, err)
-	} else if ok && setups.ClusterOn(setups.Buys(trades), now).Active() {
-		out = append(out, "insider-cluster")
 	}
 	return out
 }
