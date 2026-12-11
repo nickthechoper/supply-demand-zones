@@ -322,6 +322,8 @@ func main() {
 		Perps:        perpsWatcher,
 		StockRSI:     stockRSIParams,
 		ShortSpike:   *shortSpike,
+		PerpsHold:    max(int(*perpsAlertHold/perps.Interval), 1),
+		StocksHold:   *stockAlertHold,
 		SymbolsChanged: func() {
 			nudge(workerWake)
 			nudge(shortWake)
