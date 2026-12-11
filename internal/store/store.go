@@ -147,23 +147,12 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("creating bonds table: %w", err)
 	}
 
-	if _, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS demand_alerts (
-			symbol  TEXT PRIMARY KEY,
-			sent_at INTEGER NOT NULL
-		)
-	`); err != nil {
-		return nil, fmt.Errorf("creating demand_alerts table: %w", err)
+	if _, err := db.Exec(`DROP TABLE IF EXISTS demand_alerts`); err != nil {
+		return nil, fmt.Errorf("dropping demand_alerts table: %w", err)
 	}
 
-	if _, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS bond_alerts (
-			symbol    TEXT PRIMARY KEY,
-			direction TEXT NOT NULL,
-			sent_at   INTEGER NOT NULL
-		)
-	`); err != nil {
-		return nil, fmt.Errorf("creating bond_alerts table: %w", err)
+	if _, err := db.Exec(`DROP TABLE IF EXISTS bond_alerts`); err != nil {
+		return nil, fmt.Errorf("dropping bond_alerts table: %w", err)
 	}
 
 	if _, err := db.Exec(`
@@ -187,14 +176,8 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("creating bond_history table: %w", err)
 	}
 
-	if _, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS perp_alerts (
-			symbol  TEXT PRIMARY KEY,
-			side    TEXT NOT NULL,
-			sent_at INTEGER NOT NULL
-		)
-	`); err != nil {
-		return nil, fmt.Errorf("creating perp_alerts table: %w", err)
+	if _, err := db.Exec(`DROP TABLE IF EXISTS perp_alerts`); err != nil {
+		return nil, fmt.Errorf("dropping perp_alerts table: %w", err)
 	}
 
 	if _, err := db.Exec(`
@@ -691,28 +674,6 @@ func (s *Store) Bonds(symbol string) (bonds []finra.Bond, fetchedAt time.Time, o
 	return bonds, time.Unix(ts, 0).UTC(), true, nil
 }
 
-func (s *Store) DemandAlertSent(symbol string) (bool, error) {
-	var sentAt int64
-	err := s.db.QueryRow(`SELECT sent_at FROM demand_alerts WHERE symbol = ?`, symbol).Scan(&sentAt)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-func (s *Store) MarkDemandAlert(symbol string) error {
-	_, err := s.db.Exec(`
-		INSERT INTO demand_alerts (symbol, sent_at) VALUES (?, ?)
-		ON CONFLICT(symbol) DO UPDATE SET sent_at = excluded.sent_at
-	`, symbol, time.Now().Unix())
-	return err
-}
-
-func (s *Store) ClearDemandAlert(symbol string) error {
-	_, err := s.db.Exec(`DELETE FROM demand_alerts WHERE symbol = ?`, symbol)
-	return err
-}
-
 func (s *Store) UpsertBondYields(bond string, points []finra.DailyYield) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -771,28 +732,6 @@ func (s *Store) BondHistoryFetchedAt(bond string) (time.Time, bool, error) {
 		return time.Time{}, false, err
 	}
 	return time.Unix(ts, 0).UTC(), true, nil
-}
-
-func (s *Store) BondAlertDirection(symbol string) (string, error) {
-	var direction string
-	err := s.db.QueryRow(`SELECT direction FROM bond_alerts WHERE symbol = ?`, symbol).Scan(&direction)
-	if err == sql.ErrNoRows {
-		return "", nil
-	}
-	return direction, err
-}
-
-func (s *Store) MarkBondAlert(symbol, direction string) error {
-	_, err := s.db.Exec(`
-		INSERT INTO bond_alerts (symbol, direction, sent_at) VALUES (?, ?, ?)
-		ON CONFLICT(symbol) DO UPDATE SET direction = excluded.direction, sent_at = excluded.sent_at
-	`, symbol, direction, time.Now().Unix())
-	return err
-}
-
-func (s *Store) ClearBondAlert(symbol string) error {
-	_, err := s.db.Exec(`DELETE FROM bond_alerts WHERE symbol = ?`, symbol)
-	return err
 }
 
 func (s *Store) UpsertSymbol(symbol string) error {
@@ -943,35 +882,6 @@ func unixOrZero(ts int64) time.Time {
 		return time.Time{}
 	}
 	return time.Unix(ts, 0).UTC()
-}
-
-func (s *Store) PerpAlertSide(symbol string) (string, error) {
-	var side string
-	err := s.db.QueryRow(`SELECT side FROM perp_alerts WHERE symbol = ?`, symbol).Scan(&side)
-	if err == sql.ErrNoRows {
-		return "", nil
-	}
-	return side, err
-}
-
-func (s *Store) SetPerpAlertSide(symbol, side string) error {
-	_, err := s.db.Exec(`
-		INSERT INTO perp_alerts (symbol, side, sent_at) VALUES (?, ?, ?)
-		ON CONFLICT(symbol) DO UPDATE SET side = excluded.side, sent_at = excluded.sent_at
-	`, symbol, side, time.Now().Unix())
-	return err
-}
-
-func (s *Store) PerpAlert(symbol string) (side string, sentAt time.Time, err error) {
-	var ts int64
-	err = s.db.QueryRow(`SELECT side, sent_at FROM perp_alerts WHERE symbol = ?`, symbol).Scan(&side, &ts)
-	if err == sql.ErrNoRows {
-		return "", time.Time{}, nil
-	}
-	if err != nil {
-		return "", time.Time{}, err
-	}
-	return side, time.Unix(ts, 0), nil
 }
 
 func (s *Store) SetBlob(key string, data []byte) error {

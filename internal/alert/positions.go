@@ -4,12 +4,17 @@ import (
 	"fmt"
 	"html"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 
 	"supplydemand/internal/mail"
 )
+
+type Mailer interface {
+	Send(mail.Message) error
+}
 
 type Position struct {
 	Market     string
@@ -144,6 +149,13 @@ func price(v float64) string {
 		return strconv.FormatFloat(v, 'f', 4, 64)
 	}
 	return strconv.FormatFloat(v, 'f', 2, 64)
+}
+
+func pct(v float64) string {
+	if math.IsNaN(v) {
+		return "-"
+	}
+	return fmt.Sprintf("%+.2f%%", v)
 }
 
 func day(t time.Time) string {

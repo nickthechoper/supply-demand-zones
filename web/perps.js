@@ -455,8 +455,8 @@ function footText(p) {
   const when = data.updatedAt ? new Date(data.updatedAt * 1000).toLocaleTimeString() : 'loading…';
   const unit = tab === 'stocks' ? 'trading days' : '4h candles';
   const source = tab === 'stocks'
-    ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched and no emails are sent.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
-    : '4h candles from Polymarket perps; new LONG/SHORT setups are emailed.';
+    ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
+    : '4h candles from Polymarket perps.';
   return `Updated ${when}. ${source} RSI ${p.Period} with a ${p.MAPeriod}-period MA. LONG: RSI touched ≤ ${p.Low} in the last ${p.Window} ${unit} and is now rising and turning up against its MA. SHORT: RSI touched ≥ ${p.High} and is rolling over. "Oversold/Overbought, wait for turn" means RSI is at the extreme but still moving with the trend. The Signal column uses only closed ${tab === 'stocks' ? 'days' : 'candles'}; Live includes the one still forming. Not financial advice.`;
 }
 

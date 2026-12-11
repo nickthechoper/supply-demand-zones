@@ -39,7 +39,7 @@ Zones are then read off the profile using `-threshold` (10% by default):
 
 Supply is where sellers have historically unloaded near the highs, and demand is where buyers have stepped in near the lows. A stock whose last close lands inside the demand zone is labelled `demand`, and one inside the supply zone is labelled `supply`.
 
-**Deep demand** is the strongest signal: the price is in the bottom `-alert-depth` fraction of the demand zone (5% by default), close to the range low where past buyers were most active. Those are the ones that trigger email alerts.
+**Deep demand** is the strongest signal: the price is in the bottom `-alert-depth` fraction of the demand zone (5% by default), close to the range low where past buyers were most active. Closing there opens a deep demand position on the Running tab, which sends a position email.
 
 Zones are recomputed from the stored bars on every request, so changing `-lookback`, `-threshold` or `-resolution` and restarting takes effect immediately. The logic lives in [internal/zones/zones.go](internal/zones/zones.go).
 
@@ -67,17 +67,12 @@ A **Trapped shorts** signal fires on a day when short volume spikes `-short-spik
 
 ## Alerts
 
-Email alerts switch on when SMTP is configured. Without it, the dashboard still runs normally. By default only the position emails go out; every other alert below is off until you turn it on with its flag.
+Email alerts switch on when SMTP is configured. Without it, the dashboard still runs normally. There is one kind of email: position emails that follow the stock positions on the Running tab, so you only hear about trades the backtest would take.
 
-- **Position emails** (default): they follow the stock positions on the Running tab, so you only hear about trades the backtest would take. An **Opened** email goes out once when an RSI LONG or deep demand position opens at a daily close, with the entry price, the sell date and that signal's backtested average and win rate. A **Sell today** email goes out on the day its `-stock-alert-hold` (20) trading-day hold ends, with the return so far. Positions are checked every 15 minutes. On the first run only positions opened in the last 4 days get an Opened email; older ones still get their sell reminder. Turn them off with `-position-alerts=false`, which brings back the two older emails below.
-- **Demand zone alerts** (only with `-position-alerts=false`): sent when a tracked stock's latest price enters the deep part of its demand zone, during the trading day.
-- **Bond yield alerts** (only with `-bond-alerts`): sent when a company's headline bond yield (the daily median of its FINRA TRACE trades) makes a move worth a look. Two rules can fire, and the email says which one did and why:
-  - **Building trend**: over the last `-alert-bond-trend-days` (10) trading days the yield moved at least `-alert-bond-trend-sigma` (2) times its typical move over that span and at least `-alert-bond-min-bp` (50) basis points, it moved that way on at least `-alert-bond-trend-share` (60%) of the days, the second half of the window moved at least as far as the first (the pace is picking up), and no single day makes up more than half of the move. Set the days to `0` to turn this rule off.
-  - **Sharp jump**: the yield moved `-alert-bond-sigma` (3) times its typical move, and at least `-alert-bond-min-bp`, over 1 or 5 trading days, and the latest day's yield is the median of at least `-alert-bond-min-trades` (3) trades, so one odd trade cannot set it off. Set sigma to `0` to turn this rule off.
+- **Opened**: sent once when a stock RSI LONG or deep demand position opens at a daily close, with the entry price, the sell date and that signal's backtested average and win rate.
+- **Sell today**: sent on the day its `-stock-alert-hold` (20) trading-day hold ends, with the return so far.
 
-  The email shows the level before the move, the change and the new level, a small chart of the last month of daily yields (an inline PNG, so it shows without loading external images), the recent daily yields with trade counts, and a plain-text version. After an alert the bond stays quiet in that direction until the yield settles (no 1, 5, 10 or 20 trading day move of `-alert-bond-min-bp` or more), so one move sends one email.
-- **Perps alerts** (only with `-perps-alerts`; the signal failed the honest backtest checks): one email per new 4h LONG setup on Polymarket perps (see below). After an alert, the same perp stays quiet for `-perps-alert-hold` (24h, the holding time that backtested best). SHORT setups lost money in backtests, so they are only emailed with `-perps-alert-shorts`. Add `-perps-alert-watch` to also be told when RSI first reaches an extreme.
-- **Stock alerts** (only with `-position-alerts=false`): one email when a tracked stock's closed daily RSI signal turns LONG. The emails suggest holding about `-stock-alert-hold` (20) trading days. Turn them off with `-stock-alerts=false`. The first check of each stock after start-up only records its state, so a restart does not resend old signals.
+Positions are checked every 15 minutes. On the first run only positions opened in the last 4 days get an Opened email; older ones still get their sell reminder.
 
 Configure SMTP with `config/mail.json` (git-ignored):
 
@@ -98,7 +93,7 @@ The perps watcher loads 4h candles for every Polymarket perp every `-perps-refre
 | Oversold / Overbought, wait for turn | RSI is at the extreme but still moving with the trend. |
 | Neutral | None of the above. |
 
-The signal column and the emails use closed candles only; the Live column includes the forming candle at the current mark price. An alert fires once per setup and re-arms when the asset leaves it. By default it watches BTC, ETH and XRP plus every stock (`equity`) perp. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,index` (empty for none), or turn it off with `-perps=false`.
+The signal column uses closed candles only; the Live column includes the forming candle at the current mark price. By default it watches BTC, ETH and XRP plus every stock (`equity`) perp. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,index` (empty for none), or turn it off with `-perps=false`.
 
 The **Backtest** tab replays those rules over the loaded history: it opens a trade at the close of every candle where the closed-candle signal switches to LONG (or SHORT too, if you pick it) and closes it after the chosen hold period. For stocks you can also test deep demand (the close first reaching the bottom `-alert-depth` of the demand zone, with zones recomputed from past bars only), and trapped shorts, or all three together. With "One trade per asset at a time" (on by default), signals that arrive while a trade on the same asset is open are skipped, which is how the alerts behave. You set the stake per trade and a fee per side. It shows total P&L, win rate and average return for longs and shorts, a cumulative P&L curve, results per asset and every trade. Slippage and funding are not included. Perps backtests use every 4h candle the API has (paged 1000 at a time and kept in the database; `-perps-history` caps it); stock backtests use up to 1000 daily bars. Each asset's signals are cached against its latest bar, so changing the hold period or refreshing only recomputes assets that got new data.
 
