@@ -1,4 +1,4 @@
-const RUN_SIGNAL_NAMES = { rsi: 'RSI LONG', demand: 'Deep demand', shorts: 'Trapped shorts' };
+const RUN_SIGNAL_NAMES = { rsi: 'RSI LONG', demand: 'Deep demand' };
 const RUN_REFRESH_MS = 60 * 1000;
 
 const runEls = {
