@@ -95,7 +95,6 @@ The perps watcher loads 4h candles for every Polymarket perp every `-perps-refre
 | **LONG** | RSI touched `-perps-rsi-low` (17) or lower within the last `-perps-window` candles (6 = 24h), and RSI is now rising and turning up against its MA. |
 | **SHORT** | RSI touched `-perps-rsi-high` (83) or higher within the window, and RSI is now falling and rolling over against its MA. |
 | Oversold / Overbought, wait for turn | RSI is at the extreme but still moving with the trend. |
-| Lean long / Lean short | RSI just crossed its MA below / above 50. |
 | Neutral | None of the above. |
 
 The signal column and the emails use closed candles only; the Live column includes the forming candle at the current mark price. An alert fires once per setup and re-arms when the asset leaves it. By default it watches BTC, ETH and XRP plus every stock (`equity`) perp. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,index` (empty for none), or turn it off with `-perps=false`.

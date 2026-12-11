@@ -93,8 +93,6 @@ const (
 	Short        Side = "short"
 	WatchLong    Side = "watch-long"
 	WatchShort   Side = "watch-short"
-	LeanLong     Side = "lean-long"
-	LeanShort    Side = "lean-short"
 	Neutral      Side = "neutral"
 	Insufficient Side = "insufficient"
 )
@@ -153,8 +151,6 @@ func evaluate(closes, r, ma []float64, p Params) Signal {
 	rising := r[n-1] > r[n-2]
 	turningUp := rising && (s.Diff > 0 || s.Diff > s.PrevDiff)
 	turningDown := !rising && (s.Diff < 0 || s.Diff < s.PrevDiff)
-	crossedUp := s.PrevDiff <= 0 && s.Diff > 0
-	crossedDown := s.PrevDiff >= 0 && s.Diff < 0
 
 	switch {
 	case s.RSI <= p.Low && !turningUp:
@@ -169,12 +165,6 @@ func evaluate(closes, r, ma []float64, p Params) Signal {
 	case s.WindowMax >= p.High && turningDown:
 		s.Side = Short
 		s.Reason = fmt.Sprintf("RSI hit %.1f (>= %.0f) in the last %d %s and is rolling over (RSI - MA %+.1f)", s.WindowMax, p.High, window, p.unit(), s.Diff)
-	case crossedUp && s.RSI < 50:
-		s.Side = LeanLong
-		s.Reason = fmt.Sprintf("RSI %.1f crossed above its MA in the lower half", s.RSI)
-	case crossedDown && s.RSI > 50:
-		s.Side = LeanShort
-		s.Reason = fmt.Sprintf("RSI %.1f crossed below its MA in the upper half", s.RSI)
 	default:
 		s.Side = Neutral
 		s.Reason = fmt.Sprintf("RSI %.1f between %.0f and %.0f, no fresh MA cross", s.RSI, p.Low, p.High)
