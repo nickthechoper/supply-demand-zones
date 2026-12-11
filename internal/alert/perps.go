@@ -125,10 +125,6 @@ func SideLabel(s rsi.Side) string {
 		return "Oversold, wait for turn"
 	case rsi.WatchShort:
 		return "Overbought, wait for turn"
-	case rsi.LeanLong:
-		return "Lean long"
-	case rsi.LeanShort:
-		return "Lean short"
 	case rsi.Insufficient:
 		return "Not enough data"
 	}

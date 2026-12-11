@@ -4,7 +4,7 @@ const TABS = {
 };
 const TAB_KEY = 'perps.tab';
 const FILTER_KEY = 'perps.filters';
-const SIDE_RANK = { long: 6, short: 6, 'watch-long': 5, 'watch-short': 5, 'lean-long': 3, 'lean-short': 3, neutral: 1, insufficient: 0 };
+const SIDE_RANK = { long: 6, short: 6, 'watch-long': 5, 'watch-short': 5, neutral: 1, insufficient: 0 };
 
 const rowsEl = document.getElementById('rows');
 const cardsEl = document.getElementById('cards');
@@ -446,7 +446,7 @@ function footText(p) {
   const source = tab === 'stocks'
     ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched and no emails are sent.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
     : '4h candles from Polymarket perps; new LONG/SHORT setups are emailed.';
-  return `Updated ${when}. ${source} RSI ${p.Period} with a ${p.MAPeriod}-period MA. LONG: RSI touched ≤ ${p.Low} in the last ${p.Window} ${unit} and is now rising and turning up against its MA. SHORT: RSI touched ≥ ${p.High} and is rolling over. "Oversold/Overbought, wait for turn" means RSI is at the extreme but still moving with the trend. Lean long/short: RSI crossed its MA on the cheap/expensive side of 50. The Signal column uses only closed ${tab === 'stocks' ? 'days' : 'candles'}; Live includes the one still forming. Not financial advice.`;
+  return `Updated ${when}. ${source} RSI ${p.Period} with a ${p.MAPeriod}-period MA. LONG: RSI touched ≤ ${p.Low} in the last ${p.Window} ${unit} and is now rising and turning up against its MA. SHORT: RSI touched ≥ ${p.High} and is rolling over. "Oversold/Overbought, wait for turn" means RSI is at the extreme but still moving with the trend. The Signal column uses only closed ${tab === 'stocks' ? 'days' : 'candles'}; Live includes the one still forming. Not financial advice.`;
 }
 
 async function refresh() {
