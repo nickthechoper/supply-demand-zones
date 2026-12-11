@@ -1,11 +1,13 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"supplydemand/internal/alert"
 	"supplydemand/internal/backtest"
 	"supplydemand/internal/perps"
 	"supplydemand/internal/setups"
@@ -99,6 +101,52 @@ func (s *Server) runningFor(market, signal string, hold int, price func(string) 
 	return out, ""
 }
 
+func (s *Server) runningStocks(hold int) ([]runningTradeDTO, string) {
+	return s.runningFor("stocks", "running", hold,
+		func(name string) float64 {
+			if bars, err := s.store.LatestBars(name, 1); err == nil && len(bars) > 0 {
+				return bars[0].Close
+			}
+			return 0
+		},
+		func(t backtest.Trade) time.Time {
+			return addTradingDays(t.EntryTime, hold).Add(setups.SessionLength)
+		})
+}
+
+func (s *Server) StockPositions() ([]alert.Position, error) {
+	if s.config.Perps != nil && s.config.Perps.Snapshot().UpdatedAt.IsZero() {
+		return nil, errors.New("perps are still loading")
+	}
+	hold := max(s.config.StocksHold, 1)
+	trades, errMsg := s.runningStocks(hold)
+	if errMsg != "" {
+		return nil, errors.New(errMsg)
+	}
+	out := make([]alert.Position, 0, len(trades))
+	for _, t := range trades {
+		out = append(out, alert.Position{
+			Market:     t.Market,
+			Asset:      t.Asset,
+			Title:      t.Title,
+			Signal:     t.Signal,
+			Reason:     t.Reason,
+			EntryClose: time.Unix(t.EntryTime, 0).Add(setups.SessionLength),
+			EntryPrice: t.EntryPrice,
+			Price:      t.Price,
+			ReturnPct:  t.ReturnPct,
+			Hold:       hold,
+			HoldLabel:  holdLabel("stocks", hold),
+			ExitAt:     time.Unix(t.ExitAt, 0),
+			TargetPct:  t.TargetPct,
+			MedianPct:  t.MedianPct,
+			WinRate:    t.WinRate,
+			Samples:    t.Samples,
+		})
+	}
+	return out, nil
+}
+
 func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request) {
 	perpsHold := max(s.config.PerpsHold, 1)
 	stocksHold := max(s.config.StocksHold, 1)
@@ -122,16 +170,7 @@ func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request) {
 		resp.Trades = append(resp.Trades, trades...)
 	}
 
-	trades, err := s.runningFor("stocks", "running", stocksHold,
-		func(name string) float64 {
-			if bars, err := s.store.LatestBars(name, 1); err == nil && len(bars) > 0 {
-				return bars[0].Close
-			}
-			return 0
-		},
-		func(t backtest.Trade) time.Time {
-			return addTradingDays(t.EntryTime, stocksHold).Add(setups.SessionLength)
-		})
+	trades, err := s.runningStocks(stocksHold)
 	if err != "" {
 		resp.Errors = append(resp.Errors, "Stocks: "+err)
 	}
