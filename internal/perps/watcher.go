@@ -40,14 +40,15 @@ type CandleStore interface {
 }
 
 type Config struct {
-	Store    CandleStore
-	Client   *Client
-	Params   rsi.Params
-	Symbols  []string
-	Refresh  time.Duration
-	Pacing   time.Duration
-	History  int
-	OnUpdate func(Snapshot)
+	Store      CandleStore
+	Client     *Client
+	Params     rsi.Params
+	Symbols    []string
+	Categories []string
+	Refresh    time.Duration
+	Pacing     time.Duration
+	History    int
+	OnUpdate   func(Snapshot)
 }
 
 type Watcher struct {
@@ -90,7 +91,10 @@ func (w *Watcher) wanted(in Instrument) bool {
 	if in.Close {
 		return false
 	}
-	if len(w.cfg.Symbols) == 0 {
+	if len(w.cfg.Symbols) == 0 && len(w.cfg.Categories) == 0 {
+		return true
+	}
+	if slices.ContainsFunc(w.cfg.Categories, func(c string) bool { return strings.EqualFold(c, in.Category) }) {
 		return true
 	}
 	return slices.ContainsFunc(w.cfg.Symbols, func(s string) bool {
