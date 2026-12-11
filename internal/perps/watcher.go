@@ -64,9 +64,6 @@ func NewWatcher(cfg Config) *Watcher {
 	if cfg.Refresh <= 0 {
 		cfg.Refresh = 10 * time.Minute
 	}
-	if cfg.History <= 0 {
-		cfg.History = 300
-	}
 	return &Watcher{cfg: cfg, snap: Snapshot{Params: cfg.Params}}
 }
 
@@ -124,7 +121,10 @@ func (w *Watcher) refresh(ctx context.Context) {
 	}
 
 	now := time.Now()
-	since := now.Add(-time.Duration(w.cfg.History) * Interval)
+	since := time.Unix(0, 0).UTC()
+	if w.cfg.History > 0 {
+		since = now.Add(-time.Duration(w.cfg.History) * Interval)
+	}
 	var assets []Asset
 	for _, in := range instruments {
 		if !w.wanted(in) {
@@ -136,19 +136,28 @@ func (w *Watcher) refresh(ctx context.Context) {
 			a.FundingRate = parse(t.FundingRate)
 		}
 		cached := prev[in.ID].Candles
-		if len(cached) == 0 && w.cfg.Store != nil {
+		cold := len(cached) == 0
+		if cold && w.cfg.Store != nil {
 			if stored, err := w.cfg.Store.LoadCandles(in.ID, since); err != nil {
 				log.Printf("perps: loading cached candles for %s: %v", in.Name(), err)
 			} else {
 				cached = stored
 			}
 		}
+		var backfill []Candle
+		if cold && len(cached) > 0 && cached[0].Time.After(since.Add(Interval)) {
+			older, err := w.cfg.Client.CandlesBetween(ctx, in.ID, since, cached[0].Time)
+			if err != nil && ctx.Err() == nil {
+				log.Printf("perps: backfilling older candles for %s: %v", in.Name(), err)
+			}
+			backfill = older
+		}
 		from := since
 		if n := len(cached); n > 0 {
 			from = cached[n-1].Time
 		}
 		fetched, err := w.cfg.Client.Candles(ctx, in.ID, from)
-		candles := mergeCandles(cached, fetched, since)
+		candles := mergeCandles(since, backfill, cached, fetched)
 		if err == nil && len(candles) == 0 {
 			err = errNoCandles
 		}
@@ -156,7 +165,7 @@ func (w *Watcher) refresh(ctx context.Context) {
 			return
 		}
 		if err == nil && w.cfg.Store != nil {
-			if saveErr := w.cfg.Store.SaveCandles(in.ID, fetched, since); saveErr != nil {
+			if saveErr := w.cfg.Store.SaveCandles(in.ID, append(backfill, fetched...), since); saveErr != nil {
 				log.Printf("perps: caching candles for %s: %v", in.Name(), saveErr)
 			}
 		}
@@ -201,18 +210,21 @@ func (w *Watcher) refresh(ctx context.Context) {
 
 var errNoCandles = errors.New("no candles returned")
 
-func mergeCandles(cached, fetched []Candle, since time.Time) []Candle {
-	out := make([]Candle, 0, len(cached)+len(fetched))
-	for _, c := range cached {
-		if c.Time.Before(since) {
-			continue
+func mergeCandles(since time.Time, lists ...[]Candle) []Candle {
+	byTime := map[int64]Candle{}
+	for _, list := range lists {
+		for _, c := range list {
+			if !c.Time.Before(since) {
+				byTime[c.Time.UnixMilli()] = c
+			}
 		}
-		if len(fetched) > 0 && !c.Time.Before(fetched[0].Time) {
-			break
-		}
+	}
+	out := make([]Candle, 0, len(byTime))
+	for _, c := range byTime {
 		out = append(out, c)
 	}
-	return append(out, fetched...)
+	slices.SortFunc(out, func(a, b Candle) int { return a.Time.Compare(b.Time) })
+	return out
 }
 
 func Evaluate(a Asset, candles []Candle, p rsi.Params, now time.Time) Asset {

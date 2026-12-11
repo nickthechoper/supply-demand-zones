@@ -72,7 +72,7 @@ func main() {
 	perpsRSIPeriod := flag.Int("perps-rsi-period", 14, "RSI length")
 	perpsMAPeriod := flag.Int("perps-rsi-ma", 14, "length of the simple moving average of RSI")
 	perpsWindow := flag.Int("perps-window", 6, "4h candles back an RSI extreme still counts once RSI turns (6 = 24h)")
-	perpsHistory := flag.Int("perps-history", 1000, "4h candles loaded per perp, used for RSI and backtests (the API returns at most 1000)")
+	perpsHistory := flag.Int("perps-history", 0, "4h candles kept per perp, used for RSI and backtests (0 keeps the full history the API has)")
 	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
 	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
 	perpsAlertWatch := flag.Bool("perps-alert-watch", false, "also email when a perp first hits the RSI extreme, before it turns")

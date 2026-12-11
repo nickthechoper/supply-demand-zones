@@ -43,10 +43,12 @@ type Config struct {
 }
 
 type Server struct {
-	store     *store.Store
-	config    Config
-	stockRSI  stockRSICache
-	backtests backtestCache
+	store       *store.Store
+	config      Config
+	stockRSI    stockRSICache
+	backtests   backtestCache
+	signals     signalCache
+	stockInputs stockInputCache
 }
 
 func New(st *store.Store, cfg Config) *Server {

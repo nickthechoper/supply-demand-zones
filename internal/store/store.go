@@ -472,6 +472,46 @@ func (s *Store) SaveShortVolumeDay(date string, found bool, symbols []string, da
 	return tx.Commit()
 }
 
+type DataMarker struct {
+	Bars    string
+	Shorts  string
+	Insider string
+}
+
+func (s *Store) DataMarkers() (map[string]DataMarker, error) {
+	out := map[string]DataMarker{}
+	queries := []struct {
+		sql string
+		set func(m *DataMarker, v string)
+	}{
+		{`SELECT symbol, bars_fetched_at || '' FROM symbols`, func(m *DataMarker, v string) { m.Bars += "f" + v }},
+		{`SELECT symbol, MAX(ts) || '/' || COUNT(*) FROM bars GROUP BY symbol`, func(m *DataMarker, v string) { m.Bars += "b" + v }},
+		{`SELECT symbol, MAX(date) || '/' || COUNT(*) FROM short_volume GROUP BY symbol`, func(m *DataMarker, v string) { m.Shorts = v }},
+		{`SELECT symbol, fetched_at || '' FROM insider_trades`, func(m *DataMarker, v string) { m.Insider = v }},
+	}
+	for _, q := range queries {
+		rows, err := s.db.Query(q.sql)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var symbol, v string
+			if err := rows.Scan(&symbol, &v); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			m := out[symbol]
+			q.set(&m, v)
+			out[symbol] = m
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) ShortVolume(symbol string, limit int) ([]shortvol.Day, error) {
 	rows, err := s.db.Query(`
 		SELECT date, short, exempt, total FROM short_volume

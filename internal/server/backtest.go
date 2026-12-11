@@ -15,6 +15,7 @@ import (
 	"supplydemand/internal/rsi"
 	"supplydemand/internal/setups"
 	"supplydemand/internal/shortvol"
+	"supplydemand/internal/yahoo"
 	"supplydemand/internal/zones"
 )
 
@@ -51,6 +52,23 @@ type backtestResponse struct {
 	Trades     []backtest.Trade          `json:"trades"`
 	Truncated  bool                      `json:"truncated"`
 	Error      string                    `json:"error,omitempty"`
+}
+
+type stockInputCache struct {
+	mu      sync.Mutex
+	entries map[string]stockInputEntry
+}
+
+type stockInputEntry struct {
+	barsKey, buysKey, shortsKey string
+	stored                      []yahoo.Bar
+	buys                        []setups.Buy
+	shorts                      []shortvol.Day
+}
+
+type signalCache struct {
+	mu      sync.Mutex
+	entries map[string]signalCacheEntry
 }
 
 type backtestCache struct {
@@ -133,17 +151,45 @@ func (s *Server) stocksBacktestInputs(insider, shorts bool) ([]backtestInput, rs
 	if err != nil {
 		return nil, s.config.StockRSI, err.Error()
 	}
+	markers, err := s.store.DataMarkers()
+	if err != nil {
+		return nil, s.config.StockRSI, err.Error()
+	}
 	onPerps := s.perpNames()
 	now := time.Now()
+	s.stockInputs.mu.Lock()
+	defer s.stockInputs.mu.Unlock()
+	if s.stockInputs.entries == nil {
+		s.stockInputs.entries = map[string]stockInputEntry{}
+	}
 	var inputs []backtestInput
 	for _, info := range infos {
 		if onPerps[strings.ToUpper(info.Symbol)] {
 			continue
 		}
-		stored, err := s.store.LatestBars(info.Symbol, backtestStockBars)
-		if err != nil {
-			continue
+		mark := markers[info.Symbol]
+		cached := s.stockInputs.entries[info.Symbol]
+		if cached.stored == nil || cached.barsKey != mark.Bars {
+			stored, err := s.store.LatestBars(info.Symbol, backtestStockBars)
+			if err != nil {
+				continue
+			}
+			cached.stored, cached.barsKey = stored, mark.Bars
 		}
+		if insider && cached.buysKey != "i"+mark.Insider {
+			cached.buys, cached.buysKey = nil, "i"+mark.Insider
+			if trades, _, ok, err := s.store.InsiderTrades(info.Symbol); err == nil && ok {
+				cached.buys = setups.Buys(trades)
+			}
+		}
+		if shorts && cached.shortsKey != "s"+mark.Shorts {
+			cached.shorts, cached.shortsKey = nil, "s"+mark.Shorts
+			if days, err := s.store.ShortVolume(info.Symbol, backtestStockBars+shortvol.Baseline); err == nil {
+				cached.shorts = days
+			}
+		}
+		s.stockInputs.entries[info.Symbol] = cached
+		stored := cached.stored
 		if n := len(stored); n > 0 && now.Before(stored[n-1].Time.Add(setups.SessionLength)) {
 			stored = stored[:n-1]
 		}
@@ -153,36 +199,94 @@ func (s *Server) stocksBacktestInputs(insider, shorts bool) ([]backtestInput, rs
 		}
 		in := backtestInput{name: info.Symbol, title: info.Name, bars: bars}
 		if insider {
-			if trades, _, ok, err := s.store.InsiderTrades(info.Symbol); err == nil && ok {
-				in.buys = setups.Buys(trades)
-			}
+			in.buys = cached.buys
 		}
 		if shorts {
-			if days, err := s.store.ShortVolume(info.Symbol, backtestStockBars+shortvol.Baseline); err == nil {
-				in.shorts = days
-			}
+			in.shorts = cached.shorts
 		}
 		inputs = append(inputs, in)
 	}
 	return inputs, s.config.StockRSI, ""
 }
 
+type signalCacheEntry struct {
+	key     string
+	entries []backtest.Entry
+}
+
+func signalKinds(market, signal string) []string {
+	switch {
+	case market == "perps" && signal == "both":
+		return []string{"rsi-both"}
+	case market == "perps":
+		return []string{"rsi-long"}
+	case signal == "all":
+		return []string{"rsi", "demand", "insider", "shorts"}
+	}
+	return []string{signal}
+}
+
+func inputKey(kind string, in backtestInput) string {
+	key := fmt.Sprintf("%d", len(in.bars))
+	if n := len(in.bars); n > 0 {
+		last := in.bars[n-1]
+		key += fmt.Sprintf("|%d|%g", last.Time.Unix(), last.Close)
+	}
+	if n := len(in.buys); kind == "insider" && n > 0 {
+		var latest time.Time
+		for _, b := range in.buys {
+			if b.Filed.After(latest) {
+				latest = b.Filed
+			}
+		}
+		key += fmt.Sprintf("|b%d|%d", n, latest.Unix())
+	}
+	if n := len(in.shorts); kind == "shorts" && n > 0 {
+		key += fmt.Sprintf("|s%d|%s|%s", n, in.shorts[0].Date, in.shorts[n-1].Date)
+	}
+	return key
+}
+
 func (s *Server) entries(market, signal string, in backtestInput, p rsi.Params) []backtest.Entry {
-	if market == "perps" {
-		return backtest.RSIEntries(backtest.Closes(in.bars), p, signal == "both")
+	var out []backtest.Entry
+	for _, kind := range signalKinds(market, signal) {
+		key := inputKey(kind, in)
+		cacheKey := market + "|" + kind + "|" + in.name
+		s.signals.mu.Lock()
+		cached, ok := s.signals.entries[cacheKey]
+		s.signals.mu.Unlock()
+		if !ok || cached.key != key {
+			cached = signalCacheEntry{key: key, entries: s.kindEntries(kind, in, p)}
+			s.signals.mu.Lock()
+			if s.signals.entries == nil {
+				s.signals.entries = map[string]signalCacheEntry{}
+			}
+			s.signals.entries[cacheKey] = cached
+			s.signals.mu.Unlock()
+		}
+		out = append(out, cached.entries...)
+	}
+	return out
+}
+
+func (s *Server) kindEntries(kind string, in backtestInput, p rsi.Params) []backtest.Entry {
+	if kind == "rsi-long" || kind == "rsi-both" {
+		return backtest.RSIEntries(backtest.Closes(in.bars), p, kind == "rsi-both")
 	}
 	var out []backtest.Entry
-	if signal == "rsi" || signal == "all" {
+	if kind == "rsi" {
 		for _, e := range backtest.RSIEntries(backtest.Closes(in.bars), p, false) {
 			e.Signal = "rsi"
 			out = append(out, e)
 		}
+		return out
 	}
 	sbars := make([]setups.Bar, len(in.bars))
 	for i, b := range in.bars {
 		sbars[i] = setups.Bar(b)
 	}
-	if signal == "demand" || signal == "all" {
+	switch kind {
+	case "demand":
 		deep := setups.DeepDemand(sbars, setups.ZoneParams{
 			Lookback: s.config.Lookback,
 			Zones:    zones.Params{ThresholdPct: s.config.ThresholdPct, Resolution: s.config.Resolution},
@@ -193,8 +297,10 @@ func (s *Server) entries(market, signal string, in backtestInput, p rsi.Params) 
 			e.Signal = "demand"
 			out = append(out, e)
 		}
-	}
-	if (signal == "insider" || signal == "all") && len(in.buys) > 0 {
+	case "insider":
+		if len(in.buys) == 0 {
+			return nil
+		}
 		cluster := setups.InsiderCluster(sbars, in.buys)
 		for _, e := range backtest.EdgeEntries(cluster, func(i int) string {
 			c := setups.ClusterOn(in.buys, in.bars[i].Time)
@@ -203,8 +309,10 @@ func (s *Server) entries(market, signal string, in backtestInput, p rsi.Params) 
 			e.Signal = "insider"
 			out = append(out, e)
 		}
-	}
-	if (signal == "shorts" || signal == "all") && len(in.shorts) > 0 {
+	case "shorts":
+		if len(in.shorts) == 0 {
+			return nil
+		}
 		trapped, detail := setups.TrappedShorts(sbars, in.shorts, s.config.ShortSpike)
 		for _, e := range backtest.EdgeEntries(trapped, func(i int) string { return detail[i].Reason() }) {
 			e.Signal = "shorts"
