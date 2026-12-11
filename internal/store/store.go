@@ -473,9 +473,8 @@ func (s *Store) SaveShortVolumeDay(date string, found bool, symbols []string, da
 }
 
 type DataMarker struct {
-	Bars    string
-	Shorts  string
-	Insider string
+	Bars   string
+	Shorts string
 }
 
 func (s *Store) DataMarkers() (map[string]DataMarker, error) {
@@ -487,7 +486,6 @@ func (s *Store) DataMarkers() (map[string]DataMarker, error) {
 		{`SELECT symbol, bars_fetched_at || '' FROM symbols`, func(m *DataMarker, v string) { m.Bars += "f" + v }},
 		{`SELECT symbol, MAX(ts) || '/' || COUNT(*) FROM bars GROUP BY symbol`, func(m *DataMarker, v string) { m.Bars += "b" + v }},
 		{`SELECT symbol, MAX(date) || '/' || COUNT(*) FROM short_volume GROUP BY symbol`, func(m *DataMarker, v string) { m.Shorts = v }},
-		{`SELECT symbol, fetched_at || '' FROM insider_trades`, func(m *DataMarker, v string) { m.Insider = v }},
 	}
 	for _, q := range queries {
 		rows, err := s.db.Query(q.sql)

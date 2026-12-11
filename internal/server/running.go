@@ -65,7 +65,7 @@ func (s *Server) runningFor(market, signal string, hold int, price func(string) 
 	stale := time.Now().Add(-runningStaleAfter)
 	var out []runningTradeDTO
 	for _, t := range run.trades {
-		if !t.Open || t.Signal == "insider" || exitAt(t).Before(stale) {
+		if !t.Open || exitAt(t).Before(stale) {
 			continue
 		}
 		p := price(t.Asset)

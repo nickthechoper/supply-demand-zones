@@ -110,7 +110,6 @@ function badge(sig) {
 
 const SETUPS = {
   'deep-demand': ['Deep demand', 'Closed in the bottom of its volume demand zone. Backtested at about +2.8% over 20 trading days.'],
-  'insider-cluster': ['Insider cluster', 'Two or more insiders bought shares in the last 30 days. Backtested at about +4.2% over 20 trading days.'],
 };
 
 function setupChips(a) {
@@ -165,7 +164,7 @@ function render() {
   const counts = data.assets.reduce((m, a) => (m[a.closed.side] = (m[a.closed.side] || 0) + 1, m), {});
   const setupCounts = data.assets.reduce((m, a) => ((a.setups || []).forEach(s => m[s] = (m[s] || 0) + 1), m), {});
   summaryEl.textContent = `${shown.length} of ${data.assets.length} assets · ${counts.long || 0} long · ${counts.short || 0} short · ${(counts['watch-long'] || 0) + (counts['watch-short'] || 0)} at an extreme`
-    + (tab === 'stocks' ? ` · ${setupCounts['deep-demand'] || 0} deep demand · ${setupCounts['insider-cluster'] || 0} insider cluster` : '');
+    + (tab === 'stocks' ? ` · ${setupCounts['deep-demand'] || 0} deep demand` : '');
   emptyEl.classList.toggle('hidden', shown.length > 0);
   for (const b of filterButtons) b.setAttribute('aria-pressed', String(!!filters[b.dataset.filter]));
   for (const th of headers) {
