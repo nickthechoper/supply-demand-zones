@@ -22,7 +22,7 @@ let cache = {};
 let data = { assets: [], params: {}, moveLabels: [] };
 let sortKey = TABS[tab].sort;
 let sortDir = -1;
-let sortBy = load(SORT_BY_KEY, 'moves') === 'zones' ? 'zones' : 'moves';
+let sortBy = load(SORT_BY_KEY, 'zones') === 'moves' ? 'moves' : 'zones';
 let open = new Set();
 let starred = new Set(load(TABS[tab].star, []));
 let filters = load(FILTER_KEY, { starred: false });
@@ -73,14 +73,14 @@ function fmt(n, digits = 1, signed = false) {
 const CATEGORY_LABELS = { pre_ipo: 'pre-IPO' };
 
 function zonePill(zone, label) {
-  if (zone == null) return '';
+  if (zone == null) return '<span class="zone-pill muted">–</span>';
   const title = `${label} zone: 0% is the ${label} low, 100% is the ${label} high`;
   return `<span class="zone-pill ${zone < 50 ? 'demand' : 'supply'}" title="${escapeHtml(title)}">${Math.round(zone)}%</span>`;
 }
 
 function windowCell(move, zone, label) {
   if (move == null) return '<td class="num muted">–</td>';
-  return `<td class="num"><span class="${move >= 0 ? 'pos' : 'neg'}">${fmt(move, 2, true)}%</span>${zonePill(zone, label)}</td>`;
+  return `<td class="num">${zonePill(zone, label)}<span class="move ${move >= 0 ? 'pos' : 'neg'}">${fmt(move, 2, true)}%</span></td>`;
 }
 
 const SETUPS = {
@@ -394,7 +394,7 @@ function footText() {
   const source = tab === 'stocks'
     ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
     : 'Changes compare the Polymarket mark price with its price that long ago. Dates before Polymarket listed the asset use daily closes from Yahoo; a dash means there is no price that far back.';
-  return `Updated ${when}. ${source} The pill under each change is the zone: where the price sits between that period’s low (0%) and high (100%). Click a row for its chart. Not financial advice.`;
+  return `Updated ${when}. ${source} The large number is the zone: where the price sits between that period’s low (0%) and high (100%). The price change over the period is below it. Click a row for its chart. Not financial advice.`;
 }
 
 async function refresh() {

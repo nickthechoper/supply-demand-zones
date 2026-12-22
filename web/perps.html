@@ -86,8 +86,8 @@
   .star { background: none; border: 0; cursor: pointer; color: var(--faint); font-size: 15px; padding: 0 4px 0 0; }
   .star[aria-pressed="true"] { color: var(--warn); }
   .segmented { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: 13px; margin-right: var(--space-2); }
-  td .zone-pill { display: block; width: fit-content; margin: 3px 0 0 auto; }
-  .zone-pill { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .zone-pill { display: block; width: fit-content; margin-left: auto; padding: 1px 8px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+  .move { display: block; margin-top: 3px; padding-right: 8px; font-size: 11px; }
   .zone-pill.supply { background: rgba(33, 87, 243, 0.22); color: #6f96ff; }
   .zone-pill.demand { background: rgba(255, 93, 0, 0.22); color: #ff9c5c; }
   .chart-slot { margin: var(--space-2) 0; }
@@ -125,8 +125,8 @@
       <div class="filters">
         <div class="segmented" role="group" aria-label="Sort columns by">
           <span>Sort columns by</span>
-          <button type="button" data-sort-by="moves" aria-pressed="true">Change</button>
-          <button type="button" data-sort-by="zones" aria-pressed="false">Zone</button>
+          <button type="button" data-sort-by="zones" aria-pressed="true">Zone</button>
+          <button type="button" data-sort-by="moves" aria-pressed="false">Change</button>
         </div>
         <input id="search" type="search" placeholder="Filter assets" aria-label="Filter assets" />
         <button type="button" data-filter="starred" aria-pressed="false">Starred</button>
