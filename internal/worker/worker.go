@@ -248,36 +248,99 @@ var incrementalRanges = []struct {
 	{360 * 24 * time.Hour, "1y"},
 }
 
-func barsRange(cfg Config, symbol string) (string, error) {
+const restatedPct = 8
+
+var fetchHistory = yahoo.FetchHistory
+
+func barsRange(cfg Config, symbol string, now time.Time) (string, time.Time, error) {
+	synced, err := cfg.Store.HistorySyncedAt(symbol)
+	if err != nil || synced.IsZero() {
+		return cfg.FetchRange, synced, err
+	}
 	latest, err := cfg.Store.LatestBars(symbol, 1)
 	if err != nil || len(latest) == 0 {
-		return cfg.FetchRange, err
+		return cfg.FetchRange, synced, err
 	}
-	gap := time.Since(latest[0].Time)
+	gap := now.Sub(latest[0].Time)
 	for _, r := range incrementalRanges {
 		if gap < r.maxGap {
-			return r.name, nil
+			return r.name, synced, nil
 		}
 	}
-	return cfg.FetchRange, nil
+	return cfg.FetchRange, synced, nil
+}
+
+func restated(saved, fresh []yahoo.Bar) bool {
+	opens := make(map[string]float64, len(saved))
+	for _, b := range saved {
+		opens[b.Time.Format(time.DateOnly)] = b.Open
+	}
+	for _, b := range fresh {
+		open := opens[b.Time.Format(time.DateOnly)]
+		if open <= 0 || b.Open <= 0 {
+			continue
+		}
+		if max(open/b.Open, b.Open/open) > 1+restatedPct/100.0 {
+			return true
+		}
+	}
+	return false
+}
+
+func splitSince(splits []yahoo.Split, synced, now time.Time) bool {
+	for _, s := range splits {
+		if s.Time.After(synced) && !s.Time.After(now) {
+			return true
+		}
+	}
+	return false
 }
 
 func refreshBars(cfg Config, symbol string) outcome {
-	rangeStr, err := barsRange(cfg, symbol)
+	now := time.Now()
+	rangeStr, synced, err := barsRange(cfg, symbol, now)
 	if err != nil {
-		log.Printf("worker: checking latest bar for %s: %v", symbol, err)
+		log.Printf("worker: checking saved bars for %s: %v", symbol, err)
+		return failed
 	}
 
-	bars, err := yahoo.FetchDaily(symbol, rangeStr)
+	history, err := fetchHistory(symbol, rangeStr)
 	if err != nil {
 		log.Printf("worker: warning: could not fetch bars for %s: %v", symbol, err)
 		return failed
 	}
-	if err := cfg.Store.UpsertBars(symbol, bars); err != nil {
+
+	store := func(symbol string, bars []yahoo.Bar) error {
+		return cfg.Store.ReplaceHistory(symbol, bars, now)
+	}
+	if rangeStr != cfg.FetchRange {
+		saved, err := cfg.Store.LatestBars(symbol, len(history.Bars)+5)
+		if err != nil {
+			log.Printf("worker: checking saved bars for %s: %v", symbol, err)
+			return failed
+		}
+		if splitSince(history.Splits, synced, now) || restated(saved, history.Bars) {
+			full, err := fetchHistory(symbol, cfg.FetchRange)
+			if err != nil {
+				log.Printf("worker: warning: could not refetch restated history for %s: %v", symbol, err)
+				return failed
+			}
+			if restated(full.Bars, history.Bars) {
+				log.Printf("worker: warning: yahoo's %s and %s bars for %s disagree, keeping the saved ones", rangeStr, cfg.FetchRange, symbol)
+				return failed
+			}
+			log.Printf("worker: yahoo restated %s after a split, replacing its saved history", symbol)
+			history, rangeStr = full, cfg.FetchRange
+		} else {
+			store = cfg.Store.UpsertBars
+		}
+	}
+
+	if err := store(symbol, history.Bars); err != nil {
 		log.Printf("worker: warning: could not store bars for %s: %v", symbol, err)
 		return failed
 	}
-	activity.Printf("worker: stored %d bars for %s (range %s)", len(bars), symbol, rangeStr)
+	activity.Printf("worker: stored %d bars for %s (range %s)", len(history.Bars), symbol, rangeStr)
 	if cfg.AfterBars != nil {
 		cfg.AfterBars(symbol)
 	}

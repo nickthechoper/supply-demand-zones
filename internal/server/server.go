@@ -301,12 +301,13 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	syncedAt := time.Now()
 	bars, err := yahoo.FetchDaily(symbol, "5y")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	if err := s.store.UpsertBars(symbol, bars); err != nil {
+	if err := s.store.ReplaceHistory(symbol, bars, syncedAt); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
