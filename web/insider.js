@@ -322,7 +322,7 @@ function renderFeed(json) {
     const date = esc(fmtDate(t.tradeDate));
     return `<tr class="${cls}">
       <td class="l"><span class="primary">${t.filingUrl ? `<a class="ext" href="${esc(t.filingUrl)}" target="_blank" rel="noopener">${date}</a>` : date}</span><span class="secondary">${esc(daysAgo(t.tradeDate))}</span></td>
-      <td class="l"><span class="primary"><a class="ext" href="insider.html?symbol=${encodeURIComponent(t.symbol)}"><b>${esc(t.symbol)}</b></a></span><span class="secondary">${esc(t.name || '')}</span></td>
+      <td class="l"><span class="primary"><a class="ext" href="list.html?symbol=${encodeURIComponent(t.symbol)}" title="Show ${esc(t.symbol)} in the list view"><b>${esc(t.symbol)}</b></a></span><span class="secondary"><a class="ext" href="insider.html?symbol=${encodeURIComponent(t.symbol)}" title="All ${esc(t.symbol)} insider trades">${esc(t.name || 'Insider trades')}</a></span></td>
       <td class="l person"><span class="primary">${esc(t.insider)}</span><span class="secondary" title="${esc(t.title)}">${esc(t.title || '—')}</span></td>
       <td class="l"><span class="type"><i class="dot" style="background:${meta.color}"></i>${esc(meta.label)}</span></td>
       <td class="num fig ${market && isNum(t.qty) ? (t.qty > 0 ? 'pos' : 'neg') : ''}">${fmtSignedInt(t.qty)}</td>

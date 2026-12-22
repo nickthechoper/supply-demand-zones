@@ -1,6 +1,6 @@
 # Supply & Demand Zones
 
-A self-hosted dashboard that maps **supply and demand zones** from volume profiles for the stocks you track, and flags the ones trading inside a zone. Around that core it adds an insider-trade feed, bond-yield alerts and macro bond-flow views. It is written in Go, stores everything in a local SQLite file and serves a plain HTML/JS frontend with no build step.
+A self-hosted dashboard that maps **supply and demand zones** from volume profiles for the stocks you track, and flags the ones trading inside a zone. Around that core it adds an insider-trade feed, bond yields and macro bond-flow views. It is written in Go, stores everything in a local SQLite file and serves a plain HTML/JS frontend with no build step.
 
 ## Quick start
 
@@ -39,7 +39,7 @@ Zones are then read off the profile using `-threshold` (10% by default):
 
 Supply is where sellers have historically unloaded near the highs, and demand is where buyers have stepped in near the lows. A stock whose last close lands inside the demand zone is labelled `demand`, and one inside the supply zone is labelled `supply`.
 
-**Deep demand** is the strongest signal: the price is in the bottom `-alert-depth` fraction of the demand zone (5% by default), close to the range low where past buyers were most active. Closing there opens a deep demand position on the Running tab, which sends a position email.
+**Deep demand** is the strongest signal: the price is in the bottom `-alert-depth` fraction of the demand zone (5% by default), close to the range low where past buyers were most active. The screener flags it, and the perps page tags it **Deep demand**.
 
 Zones are recomputed from the stored bars on every request, so changing `-lookback`, `-threshold` or `-resolution` and restarting takes effect immediately. The logic lives in [internal/zones/zones.go](internal/zones/zones.go).
 
@@ -55,6 +55,8 @@ Zones are recomputed from the stored bars on every request, so changing `-lookba
 | `japan.html` | Japanese and US portfolio-investment flows by region and country, from BoJ and Treasury TIC data. |
 | `perps.html` | RSI long/short signals in two tabs. **Polymarket perps** shows every perp on 4h candles. **Your stocks** shows your other tracked stocks on daily bars. Each row has RSI, its moving average, the gap between them, recent moves and a recommendation. Click a row for a price and RSI chart; star assets to filter them. |
 
+Clicking a ticker on any page opens the list view scrolled to that stock, with its row highlighted. If the stock is not tracked yet, the list view offers to add it. On the list view itself, a ticker opens its chart. Crypto perps open as their Yahoo pair, such as `BTC-USD`.
+
 ## Short selling
 
 Every tracked stock gets three short-selling readings, on the screener and in a **Short Selling** card and pane on the chart page:
@@ -63,24 +65,7 @@ Every tracked stock gets three short-selling readings, on the screener and in a 
 - **Short interest**: short % of float, days to cover and the change in shares short vs the prior month, from Yahoo's copy of the twice-monthly exchange report, so it lags by about two weeks.
 - **SSR**: an `SSR` badge while the Short Sale Restriction (Reg SHO Rule 201) applies, computed from the daily bars: a low 10% or more under the prior close restricts short sales for the rest of that day and the next.
 
-A **Trapped shorts** signal fires on a day when short volume spikes `-short-spike-pts` above its average on at least 1.5x the 20-day average volume, yet the stock closes up: heavy shorting failed to push it down. It shows as a badge on the screener, as arrows on the chart pane, and as a **Trapped shorts** option in the stock backtest on the perps page. No email alert goes out for it; check the backtest first.
-
-## Alerts
-
-Email alerts switch on when SMTP is configured. Without it, the dashboard still runs normally. There is one kind of email: position emails that follow the stock positions on the Running tab, so you only hear about trades the backtest would take.
-
-- **Opened**: sent once when a stock RSI LONG or deep demand position opens at a daily close, with the entry price, the sell date and that signal's backtested average and win rate.
-- **Sell today**: sent on the day its `-stock-alert-hold` (20) trading-day hold ends, with the return so far.
-
-Positions are checked every 15 minutes. On the first run only positions opened in the last 4 days get an Opened email; older ones still get their sell reminder.
-
-Configure SMTP with `config/mail.json` (git-ignored):
-
-```json
-{ "host": "smtp.gmail.com", "port": 587, "user": "you@example.com", "pass": "app-password" }
-```
-
-Flags (`-alert-smtp-host`, `-alert-smtp-user`, `-alert-to`, `-alert-cc`, `-alert-bcc` and so on) override the file, and the `ALERT_SMTP_PASSWORD` environment variable overrides the password. With no `-alert-to`, alerts go to the sender address.
+A **Trapped shorts** signal fires on a day when short volume spikes `-short-spike-pts` above its average on at least 1.5x the 20-day average volume, yet the stock closes up: heavy shorting failed to push it down. It shows as a badge on the screener and as arrows on the chart pane.
 
 ## Perps RSI signals
 
@@ -95,13 +80,7 @@ The perps watcher loads 4h candles for every Polymarket perp every `-perps-refre
 
 The signal column uses closed candles only; the Live column includes the forming candle at the current mark price. By default it watches BTC, ETH and XRP plus every stock (`equity`) perp. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,index` (empty for none), or turn it off with `-perps=false`.
 
-The **Backtest** tab replays those rules over the loaded history: it opens a trade at the close of every candle where the closed-candle signal switches to LONG (or SHORT too, if you pick it) and closes it after the chosen hold period. For stocks you can also test deep demand (the close first reaching the bottom `-alert-depth` of the demand zone, with zones recomputed from past bars only), and trapped shorts, or all three together. With "One trade per asset at a time" (on by default), signals that arrive while a trade on the same asset is open are skipped, which is how the alerts behave. You set the stake per trade and a fee per side. It shows total P&L, win rate and average return for longs and shorts, a cumulative P&L curve, results per asset and every trade. Slippage and funding are not included. Perps backtests use every 4h candle the API has (paged 1000 at a time and kept in the database; `-perps-history` caps it); stock backtests use up to 1000 daily bars. Each asset's signals are cached against its latest bar, so changing the hold period or refreshing only recomputes assets that got new data.
-
-Under the results, **honest checks** judge whether the signal looks real, using the fee you set. Perps trades are charged the actual hourly funding from the stored history (longs pay positive funding, shorts receive it). The checks are: the average trade after costs and its t-stat; a luck test that draws 2,000 sets of random entries on the same assets with the same hold and costs, and reports how often they did at least as well (under 5% is convincing); the edge over random entries in the first and second half of the period; and the average at half and double the hold. The verdict is *Promising* when every check passes, *Weak evidence* when the luck test is under 20% and trades still make money, *Looks like luck* otherwise, and *Too few trades to tell* below 30 closed trades. The stock universe is your current watch list, so delisted names are missing; the random-entry baseline uses the same stocks, which removes some but not all of that bias.
-
 The **Funding** tab tracks the carry side of every perp. Each 10-minute refresh records the mark price, Polymarket's index price for the real asset, the funding rate, open interest and long/short account counts in `perp_ticks`. A background sync downloads each perp's hourly funding history back to its listing into `perp_funding` (slowly, to stay under the API's rate limit; the first full backfill takes about 40 minutes), then keeps it current. The tab shows funding as an APR (hourly rate × 8,760) now and averaged over 24h, 7d, 30d and since listing, the share of the last 30 days' hours where longs paid, the premium of the perp over its index now and over 24h, the largest gap in the last 7 days, and open interest. Funding history starts at listing; premium history starts when the tracker first ran.
-
-The **Running** tab lists the trades those backtests still hold today, as if you had followed every signal: perps RSI LONG for `-perps-alert-hold` (24h) and the stock RSI LONG and deep demand signals (the two that pass the honest checks) for `-stock-alert-hold` (20 trading days), one position per asset at a time. Each row shows the entry, the current price and return, the backtested average return for that signal as a reference target, the sell date and the time left. The method has no profit target or stop: you sell at the close when the time runs out. Positions whose sell date passed more than 3 days ago are hidden, since that means the price data stopped updating.
 
 The **Your stocks** tab applies the same rules to every tracked stock that is not a Polymarket stock or index perp, using the daily bars the dashboard already downloads, so it adds no fetching. Stocks in the bottom of their demand zone get a **Deep demand** tag; "Signals only" keeps those too. Today's bar counts as closed once the session is over. A stock that is listed on Polymarket appears only on the perps tab. `-stocks-rsi-window` (3 trading days) sets how far back an RSI extreme still counts; the levels and lengths follow the `-perps-rsi-*` flags.
 

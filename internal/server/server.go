@@ -37,18 +37,13 @@ type Config struct {
 	Perps          *perps.Watcher
 	StockRSI       rsi.Params
 	ShortSpike     float64
-	PerpsHold      int
-	StocksHold     int
 	SymbolsChanged func()
 }
 
 type Server struct {
-	store       *store.Store
-	config      Config
-	stockRSI    stockRSICache
-	backtests   backtestCache
-	signals     signalCache
-	stockInputs stockInputCache
+	store    *store.Store
+	config   Config
+	stockRSI stockRSICache
 }
 
 func New(st *store.Store, cfg Config) *Server {
@@ -123,8 +118,6 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/us-flows", s.handleUSFlows)
 	mux.HandleFunc("/api/perps", s.handlePerps)
 	mux.HandleFunc("/api/rsi/stocks", s.handleStocksRSI)
-	mux.HandleFunc("/api/backtest", s.handleBacktest)
-	mux.HandleFunc("/api/running", s.handleRunning)
 	mux.HandleFunc("/api/perps/carry", s.handleCarry)
 	mux.HandleFunc("/api/shorts", s.handleShorts)
 	files := http.FileServer(http.Dir(s.config.WebDir))

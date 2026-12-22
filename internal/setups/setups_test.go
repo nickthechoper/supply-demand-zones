@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"supplydemand/internal/openinsider"
-	"supplydemand/internal/zones"
 )
 
 func day(d int) time.Time {
@@ -36,21 +35,5 @@ func TestInsiderClusterNeedsTwoBuyersAndANewFiling(t *testing.T) {
 	}
 	if c := ClusterOn(Buys(trades), day(8)); c.Buyers != 2 || c.Value != 450000 || c.NewFiling {
 		t.Fatalf("cluster on day 8: %+v", c)
-	}
-}
-
-func TestDeepDemandFlagsTheBottomOfTheRange(t *testing.T) {
-	var bars []Bar
-	for i := 0; i < 60; i++ {
-		price := 100.0 - float64(i%20)
-		bars = append(bars, Bar{Time: day(1).AddDate(0, 0, i), High: price + 1, Low: price - 1, Close: price, Volume: 1000})
-	}
-	bars = append(bars, Bar{Time: day(1).AddDate(0, 0, 60), High: 80.5, Low: 79.5, Close: 79.52, Volume: 1000})
-	got := DeepDemand(bars, ZoneParams{Lookback: 40, Zones: zones.Params{ThresholdPct: 10, Resolution: 50}, Depth: 0.05})
-	if !got[len(got)-1] {
-		t.Fatalf("expected the final low close to be in deep demand")
-	}
-	if got[45] {
-		t.Fatalf("a mid-range close should not be deep demand")
 	}
 }

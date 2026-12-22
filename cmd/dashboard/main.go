@@ -15,9 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"supplydemand/internal/alert"
 	"supplydemand/internal/boj"
-	"supplydemand/internal/mail"
 	"supplydemand/internal/openinsider"
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
@@ -46,16 +44,7 @@ func main() {
 	fetchRange := flag.String("fetch-range", "5y", "Yahoo Finance history range to fetch")
 	fetchPacing := flag.Duration("fetch-pacing", time.Second, "delay between individual Yahoo Finance requests made by the background worker")
 	logPath := flag.String("log-file", "data/dashboard.log", "file that receives all log output, including routine fetch activity kept off the terminal")
-	alertTo := flag.String("alert-to", "", "comma-separated email addresses for alert emails; alerts run whenever SMTP is configured and go to the sender address when this is empty")
-	alertCC := flag.String("alert-cc", "", "comma-separated CC addresses for alert emails")
-	alertBCC := flag.String("alert-bcc", "", "comma-separated BCC addresses for alert emails")
-	alertFromName := flag.String("alert-from-name", "Supply & Demand Dashboard", "sender display name for alert emails")
-	alertFrom := flag.String("alert-from", "", "sender address for alert emails (defaults to -alert-smtp-user)")
 	alertDepth := flag.Float64("alert-depth", 0.05, "how far up the demand zone, as a fraction of its height from the bottom, still counts as its low end")
-	smtpHost := flag.String("alert-smtp-host", "", "SMTP server host for alert emails, e.g. smtp.gmail.com")
-	smtpPort := flag.String("alert-smtp-port", "", "SMTP server port (465 uses implicit TLS, anything else uses STARTTLS when offered); defaults to the mail config, then 587")
-	smtpUser := flag.String("alert-smtp-user", "", "SMTP username; the password comes from ALERT_SMTP_PASSWORD or the mail config")
-	mailConfigPath := flag.String("mail-config", "config/mail.json", "JSON file with SMTP user, pass, host and port; flags and ALERT_SMTP_PASSWORD override it")
 	perpsOn := flag.Bool("perps", true, "watch Polymarket perps on 4h candles for RSI long/short setups")
 	perpsSymbols := flag.String("perps-symbols", "BTC,ETH,XRP", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty with no categories watches all)")
 	perpsCategories := flag.String("perps-categories", "equity", "comma-separated perp categories to watch in full on top of -perps-symbols, e.g. equity,index,pre_ipo")
@@ -64,11 +53,9 @@ func main() {
 	perpsRSIPeriod := flag.Int("perps-rsi-period", 14, "RSI length")
 	perpsMAPeriod := flag.Int("perps-rsi-ma", 14, "length of the simple moving average of RSI")
 	perpsWindow := flag.Int("perps-window", 6, "4h candles back an RSI extreme still counts once RSI turns (6 = 24h)")
-	perpsHistory := flag.Int("perps-history", 0, "4h candles kept per perp, used for RSI and backtests (0 keeps the full history the API has)")
+	perpsHistory := flag.Int("perps-history", 0, "4h candles kept per perp, used for RSI and charts (0 keeps the full history the API has)")
 	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
 	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
-	stockAlertHold := flag.Int("stock-alert-hold", 20, "trading days a stock position is held on the Running tab and in position emails (the backtested holding time)")
-	perpsAlertHold := flag.Duration("perps-alert-hold", 24*time.Hour, "how long a perps position is held on the Running tab (the backtested holding time)")
 	shortHistory := flag.Int("short-history-days", 730, "calendar days of FINRA daily short volume to keep downloaded for tracked stocks (0 disables)")
 	shortSpike := flag.Float64("short-spike-pts", 10, "points above its own 20-day average a stock's short volume share must reach to count as a spike")
 	flag.Parse()
@@ -148,44 +135,6 @@ func main() {
 	boj.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("boj_flows") }, func(b []byte) error { return st.SetBlob("boj_flows", b) })
 	tic.UseStore(func() ([]byte, time.Time, bool) { return st.Blob("tic_flows") }, func(b []byte) error { return st.SetBlob("tic_flows", b) })
 
-	var positions *alert.PositionsChecker
-	mailCfg, err := mail.LoadConfig(*mailConfigPath)
-	if err != nil {
-		log.Fatalf("loading mail config: %v", err)
-	}
-	if *alertTo != "" || firstNonEmpty(*smtpHost, mailCfg.Host) != "" {
-		password := mailCfg.Pass
-		if env := os.Getenv("ALERT_SMTP_PASSWORD"); env != "" {
-			password = env
-			log.Printf("using SMTP password from the ALERT_SMTP_PASSWORD environment variable, not %s", *mailConfigPath)
-		}
-		sender, err := newAlertSender(
-			firstNonEmpty(*smtpHost, mailCfg.Host),
-			firstNonEmpty(*smtpPort, mailCfg.PortString(), "587"),
-			firstNonEmpty(*smtpUser, mailCfg.User),
-			password,
-			*alertFrom,
-			*alertFromName,
-		)
-		switch {
-		case err != nil && *alertTo != "":
-			log.Fatalf("configuring alerts: %v", err)
-		case err != nil:
-			log.Printf("email alerts disabled: %v", err)
-		default:
-			to := firstNonEmpty(*alertTo, sender.FromAddr)
-			positions = alert.NewPositions(alert.PositionsConfig{
-				Store:        st,
-				Mailer:       sender,
-				To:           splitList(to),
-				CC:           splitList(*alertCC),
-				BCC:          splitList(*alertBCC),
-				DashboardURL: "http://localhost" + *addr + "/perps.html",
-			})
-			log.Printf("position open and sell emails enabled for %s", to)
-		}
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -253,17 +202,11 @@ func main() {
 		Perps:        perpsWatcher,
 		StockRSI:     stockRSIParams,
 		ShortSpike:   *shortSpike,
-		PerpsHold:    max(int(*perpsAlertHold/perps.Interval), 1),
-		StocksHold:   *stockAlertHold,
 		SymbolsChanged: func() {
 			nudge(workerWake)
 			nudge(shortWake)
 		},
 	})
-
-	if positions != nil {
-		go supervise(ctx, "position emails", func() { runPositionEmails(ctx, srv, positions) })
-	}
 
 	httpServer := &http.Server{
 		Addr:    *addr,
@@ -296,31 +239,6 @@ func main() {
 	case <-shutdownCtx.Done():
 		log.Printf("worker did not stop before shutdown timeout")
 	}
-}
-
-func newAlertSender(host, port, user, password, from, fromName string) (mail.Sender, error) {
-	if host == "" {
-		return mail.Sender{}, fmt.Errorf("SMTP host is required when -alert-to is set (-alert-smtp-host or the mail config)")
-	}
-	if user != "" && password == "" {
-		return mail.Sender{}, fmt.Errorf("SMTP password is not set (ALERT_SMTP_PASSWORD or the mail config)")
-	}
-	if from == "" {
-		from = user
-	}
-	if from == "" {
-		return mail.Sender{}, fmt.Errorf("sender address is required (-alert-from or the SMTP user)")
-	}
-	return mail.Sender{Host: host, Port: port, User: user, Password: password, FromAddr: from, FromName: fromName}, nil
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 func splitList(s string) []string {
@@ -377,20 +295,4 @@ func importSymbolsCSV(st *store.Store, path string) (int, error) {
 	}
 
 	return count, nil
-}
-
-func runPositionEmails(ctx context.Context, srv *server.Server, positions *alert.PositionsChecker) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(15 * time.Minute):
-		}
-		list, err := srv.StockPositions()
-		if err != nil {
-			log.Printf("position emails: %v", err)
-			continue
-		}
-		positions.Check(list)
-	}
 }

@@ -24,6 +24,8 @@ let favoritesOnly = loadFavoritesOnly();
 let sortKey = 'symbol';
 let sortDir = 1;
 let noteSymbol = null;
+let focusSymbol = (new URLSearchParams(window.location.search).get('symbol') || '').trim().toUpperCase().replace(/\./g, '-');
+let focusPending = !!focusSymbol;
 
 function fmt(n) {
   return n === undefined || n === null || Number.isNaN(n) ? '–' : n.toFixed(2);
@@ -419,7 +421,7 @@ function render() {
 
   const cols = orderedColumns();
   tableBodyEl.innerHTML = filtered.map(r => `
-    <tr data-symbol="${r.symbol}">${cols.map(c => `<td class="${c.tdClass ? c.tdClass(r) : ''}${c.left ? ' left' : ''}">${c.cell(r)}</td>`).join('')}</tr>
+    <tr data-symbol="${r.symbol}"${r.symbol === focusSymbol ? ' class="focused"' : ''}>${cols.map(c => `<td class="${c.tdClass ? c.tdClass(r) : ''}${c.left ? ' left' : ''}">${c.cell(r)}</td>`).join('')}</tr>
   `).join('');
 
   headRowEl.querySelectorAll('th').forEach(th => {
@@ -499,11 +501,26 @@ document.addEventListener('keydown', e => {
 });
 
 function carrySymbol() {
-  const symbol = new URLSearchParams(window.location.search).get('symbol');
-  if (!symbol) return;
-  const enc = encodeURIComponent(symbol);
+  if (!focusSymbol) return;
+  const enc = encodeURIComponent(focusSymbol);
   document.getElementById('chart-link').href = `chart.html?symbol=${enc}`;
   document.getElementById('insider-link').href = `insider.html?symbol=${enc}`;
+}
+
+function revealFocused() {
+  if (!focusPending) return;
+  const row = rows.find(r => r.symbol === focusSymbol);
+  if (!row) {
+    addInputEl.value = focusSymbol;
+    setAddStatus(`${focusSymbol} is not on your list yet. Press Track to add it.`);
+    return;
+  }
+  focusPending = false;
+  if (favoritesOnly && !row.favorite) {
+    favoritesOnly = false;
+    render();
+  }
+  tableBodyEl.querySelector('tr.focused')?.scrollIntoView({ block: 'center' });
 }
 
 const addFormEl = document.getElementById('add-form');
@@ -533,6 +550,7 @@ addFormEl.addEventListener('submit', async e => {
     addInputEl.value = '';
     setAddStatus(data.added ? `Tracking ${data.symbol}. Fundamentals, insider and short data follow in the background.` : `${data.symbol} is already tracked.`);
     await loadRows();
+    if (data.symbol === focusSymbol) revealFocused();
   } catch (err) {
     setAddStatus(err.message, true);
   } finally {
@@ -544,6 +562,7 @@ async function init() {
   carrySymbol();
   renderHead();
   await loadRows();
+  revealFocused();
 }
 
 async function loadRows() {

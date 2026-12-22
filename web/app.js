@@ -860,7 +860,7 @@ function renderPeers(peers, symbol) {
   const pctCell = n => n != null ? `<span style="color:${n >= 0 ? '#26a69a' : '#ef5350'}">${n.toFixed(2)}%</span>` : 'n/a';
   const rows = peers.map(p => `
     <tr class="${p.symbol === symbol ? 'highlight-row' : ''}">
-      <td>${p.symbol}${p.symbol === symbol ? ' (this)' : ''}</td>
+      <td><a class="ticker-link" href="list.html?symbol=${encodeURIComponent(p.symbol)}" title="Show ${p.symbol} in the list view">${p.symbol}</a>${p.symbol === symbol ? ' (this)' : ''}</td>
       <td>${p.trailingPE != null ? fmt(p.trailingPE) : 'n/a'}</td>
       <td>${p.forwardPE != null ? fmt(p.forwardPE) : 'n/a'}</td>
       <td>${p.pegRatio != null ? fmt(p.pegRatio) : 'n/a'}</td>
@@ -1139,7 +1139,7 @@ function renderShorts(data) {
     : '';
   el.innerHTML = `${noData}<dl class="short-grid">${items.map(([k, v, t]) => `<dt${t ? ` title="${escapeHtml(t)}"` : ''}>${k}</dt><dd>${v}</dd>`).join('')}</dl>
     <div class="short-signals">${signals}</div>
-    <div class="card-footnote">Trapped shorts: short volume ${data.spikePts}+ points above its 20-day average on at least 1.5x average volume, yet the stock closes up. Try it under Perps → Backtest → Trapped shorts before acting on it.</div>`;
+    <div class="card-footnote">Trapped shorts: short volume ${data.spikePts}+ points above its 20-day average on at least 1.5x average volume, yet the stock closes up.</div>`;
 }
 
 async function loadShorts() {
