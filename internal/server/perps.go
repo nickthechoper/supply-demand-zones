@@ -10,7 +10,6 @@ import (
 
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
-	"supplydemand/internal/setups"
 	"supplydemand/internal/yahoo"
 )
 
@@ -20,20 +19,10 @@ const (
 )
 
 var (
-	perpMoveLabels  = []string{"4h", "24h", "7d"}
+	perpMoveLabels  = []string{"1h", "4h", "12h", "1d", "7d"}
 	stockMoveLabels = []string{"1d", "5d", "1m"}
+	stockMoveBars   = []int{1, 5, 21}
 )
-
-type perpSignalDTO struct {
-	Side     rsi.Side   `json:"side"`
-	Label    string     `json:"label"`
-	Reason   string     `json:"reason"`
-	RSI      *float64   `json:"rsi"`
-	RSIMA    *float64   `json:"rsiMa"`
-	Diff     *float64   `json:"diff"`
-	PrevDiff *float64   `json:"prevDiff"`
-	Moves    []*float64 `json:"moves"`
-}
 
 type perpPointDTO struct {
 	Time  int64    `json:"time"`
@@ -46,20 +35,20 @@ type perpPointDTO struct {
 }
 
 type perpAssetDTO struct {
-	ID          int            `json:"id"`
-	Name        string         `json:"name"`
-	Title       string         `json:"title,omitempty"`
-	Category    string         `json:"category"`
-	Leverage    int            `json:"leverage,omitempty"`
-	Price       float64        `json:"price"`
-	FundingRate float64        `json:"fundingRate"`
-	Candles     int            `json:"candles"`
-	LastClosed  *int64         `json:"lastClosed"`
-	Closed      perpSignalDTO  `json:"closed"`
-	Live        perpSignalDTO  `json:"live"`
-	Setups      []string       `json:"setups,omitempty"`
-	History     []perpPointDTO `json:"history,omitempty"`
-	Error       string         `json:"error,omitempty"`
+	ID       int            `json:"id"`
+	Name     string         `json:"name"`
+	Title    string         `json:"title,omitempty"`
+	Category string         `json:"category"`
+	Leverage int            `json:"leverage,omitempty"`
+	Price    float64        `json:"price"`
+	Candles  int            `json:"candles"`
+	RSI      *float64       `json:"rsi"`
+	RSIMA    *float64       `json:"rsiMa"`
+	Diff     *float64       `json:"diff"`
+	Moves    []*float64     `json:"moves"`
+	Setups   []string       `json:"setups,omitempty"`
+	History  []perpPointDTO `json:"history,omitempty"`
+	Error    string         `json:"error,omitempty"`
 }
 
 type perpsResponse struct {
@@ -77,20 +66,12 @@ type stockRSICache struct {
 	resp    perpsResponse
 }
 
-func perpSignal(s rsi.Signal) perpSignalDTO {
-	moves := make([]*float64, len(s.Moves))
-	for i, m := range s.Moves {
-		moves[i] = perps.Finite(m)
-	}
-	return perpSignalDTO{
-		Side:     s.Side,
-		Label:    sideLabel(s.Side),
-		Reason:   s.Reason,
-		RSI:      perps.Finite(s.RSI),
-		RSIMA:    perps.Finite(s.RSIMA),
-		Diff:     perps.Finite(s.Diff),
-		PrevDiff: perps.Finite(s.PrevDiff),
-		Moves:    moves,
+func (d *perpAssetDTO) setReadings(series rsi.Series, moves []float64) {
+	r, ma := series.Last()
+	d.RSI, d.RSIMA, d.Diff = perps.Finite(r), perps.Finite(ma), perps.Finite(r-ma)
+	d.Moves = make([]*float64, len(moves))
+	for i, m := range moves {
+		d.Moves[i] = perps.Finite(m)
 	}
 }
 
@@ -154,18 +135,15 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dto := perpAssetDTO{
-			ID:          a.ID,
-			Name:        a.Name(),
-			Category:    a.Category,
-			Leverage:    a.Leverage,
-			Price:       a.Price,
-			FundingRate: a.FundingRate,
-			Candles:     len(a.Candles),
-			LastClosed:  unixPtr(a.LastClosed),
-			Closed:      perpSignal(a.Closed),
-			Live:        perpSignal(a.Live),
-			Error:       a.Err,
+			ID:       a.ID,
+			Name:     a.Name(),
+			Category: a.Category,
+			Leverage: a.Leverage,
+			Price:    a.Price,
+			Candles:  len(a.Candles),
+			Error:    a.Err,
 		}
+		dto.setReadings(a.Series, a.Moves)
 		if detail != "" {
 			bars := make([]ohlc, len(a.Candles))
 			for i, c := range a.Candles {
@@ -176,7 +154,7 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 				bars[n-1].high = max(bars[n-1].high, a.Price)
 				bars[n-1].low = min(bars[n-1].low, a.Price)
 			}
-			dto.History = historyPoints(bars, a.RSI, a.RSIMA, 0)
+			dto.History = historyPoints(bars, a.Series.RSI, a.Series.RSIMA, 0)
 		}
 		resp.Assets = append(resp.Assets, dto)
 	}
@@ -198,26 +176,30 @@ func (s *Server) perpNames() map[string]bool {
 	return names
 }
 
-func (s *Server) stockAsset(symbol, name string, now time.Time, full bool) (perpAssetDTO, error) {
+func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error) {
 	all, err := s.store.LatestBars(symbol, max(stockRSIBars, s.config.Lookback))
 	if err != nil {
 		return perpAssetDTO{}, err
 	}
 	bars := all[max(len(all)-stockRSIBars, 0):]
-	series, closedCount := setups.StockSignal(bars, s.config.StockRSI, now)
+	closes := make([]float64, len(bars))
+	for i, b := range bars {
+		closes[i] = b.Close
+	}
+	series := rsi.EvaluateSeries(closes, s.config.StockRSI)
+	moves := make([]float64, len(stockMoveBars))
+	for i, n := range stockMoveBars {
+		moves[i] = rsi.Change(closes, n)
+	}
 	dto := perpAssetDTO{
 		Name:     symbol,
 		Title:    name,
 		Category: "stock",
 		Candles:  len(bars),
-		Closed:   perpSignal(series.Closed),
-		Live:     perpSignal(series.Live),
 	}
+	dto.setReadings(series, moves)
 	if len(bars) > 0 {
 		dto.Price = bars[len(bars)-1].Close
-	}
-	if closedCount > 0 {
-		dto.LastClosed = unixPtr(bars[closedCount-1].Time)
 	}
 	dto.Setups = s.stockSetups(all)
 	if full {
@@ -249,7 +231,7 @@ func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		dto, err := s.stockAsset(detail, name, time.Now(), true)
+		dto, err := s.stockAsset(detail, name, true)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -283,7 +265,7 @@ func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {
 			resp.Excluded = append(resp.Excluded, info.Symbol)
 			continue
 		}
-		dto, err := s.stockAsset(info.Symbol, info.Name, now, false)
+		dto, err := s.stockAsset(info.Symbol, info.Name, false)
 		if err != nil {
 			log.Printf("stocks rsi: loading bars for %s: %v", info.Symbol, err)
 			continue
@@ -296,20 +278,4 @@ func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {
 		s.stockRSI.builtAt, s.stockRSI.resp = now, resp
 	}
 	writeJSON(w, "/api/rsi/stocks", resp)
-}
-
-func sideLabel(s rsi.Side) string {
-	switch s {
-	case rsi.Long:
-		return "LONG"
-	case rsi.Short:
-		return "SHORT"
-	case rsi.WatchLong:
-		return "Oversold, wait for turn"
-	case rsi.WatchShort:
-		return "Overbought, wait for turn"
-	case rsi.Insufficient:
-		return "Not enough data"
-	}
-	return "Neutral"
 }

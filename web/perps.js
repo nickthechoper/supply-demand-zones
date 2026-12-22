@@ -4,10 +4,8 @@ const TABS = {
 };
 const TAB_KEY = 'perps.tab';
 const FILTER_KEY = 'perps.filters';
-const SIDE_RANK = { long: 6, short: 6, 'watch-long': 5, 'watch-short': 5, neutral: 1, insufficient: 0 };
 
 const rowsEl = document.getElementById('rows');
-const cardsEl = document.getElementById('cards');
 const emptyEl = document.getElementById('empty');
 const summaryEl = document.getElementById('summary');
 const footEl = document.getElementById('foot');
@@ -16,35 +14,15 @@ const headers = [...document.querySelectorAll('th[data-key]')];
 const filterButtons = [...document.querySelectorAll('[data-filter]')];
 const tabButtons = [...document.querySelectorAll('[data-tab]')];
 const headingEl = document.getElementById('heading');
-const signalHeadEl = document.getElementById('signal-head');
 
 let tab = TABS[load(TAB_KEY, 'perps')] ? load(TAB_KEY, 'perps') : 'perps';
-let view = load('perps.view', 'signals') === 'carry' ? 'carry' : 'signals';
-const carryTabEl = document.getElementById('carry-tab');
-
-function showView(next) {
-  view = next;
-  save('perps.view', view);
-  document.getElementById('signals-view').classList.toggle('hidden', view !== 'signals');
-  document.getElementById('carry-view').classList.toggle('hidden', view !== 'carry');
-  document.querySelector('.title-row .filters').classList.toggle('hidden', view !== 'signals');
-  summaryEl.classList.toggle('hidden', view !== 'signals');
-  carryTabEl.setAttribute('aria-selected', String(view === 'carry'));
-  for (const b of tabButtons) b.setAttribute('aria-selected', String(view === 'signals' && b.dataset.tab === tab));
-  if (view === 'carry') {
-    headingEl.textContent = 'Funding & premium · Polymarket perps';
-    window.openCarry?.();
-  } else {
-    headingEl.textContent = TABS[tab].heading;
-  }
-}
 let cache = {};
 let data = { assets: [], params: {}, moveLabels: [] };
-let sortKey = 'rank';
+let sortKey = 'rsi';
 let sortDir = -1;
 let open = new Set();
 let starred = new Set(load(TABS[tab].star, []));
-let filters = load(FILTER_KEY, { signals: false, starred: false });
+let filters = load(FILTER_KEY, { starred: false });
 
 function load(key, fallback) {
   try {
@@ -110,10 +88,6 @@ function rsiBar(v) {
   return `<span class="rsi-bar" title="RSI ${v.toFixed(1)} of 100 · oversold at ${p.Low}, overbought at ${p.High}"><span class="fill${zone}" style="width:${pct}%"></span><span class="tick" style="left:${p.Low}%"></span><span class="tick" style="left:${p.High}%"></span></span>`;
 }
 
-function badge(sig) {
-  return `<span class="badge ${sig.side}" title="${escapeHtml(sig.reason)}">${escapeHtml(sig.label)}</span>`;
-}
-
 const SETUPS = {
   'deep-demand': ['Deep demand', 'Closed in the bottom of its volume demand zone.'],
 };
@@ -128,12 +102,8 @@ function setupChips(a) {
 function sortValue(a, key) {
   switch (key) {
     case 'name': return a.name;
-    case 'rank': return (SIDE_RANK[a.closed.side] ?? 0) * 1000 + Math.abs((a.closed.rsi ?? 50) - 50);
-    case 'live': return (SIDE_RANK[a.live.side] ?? 0) * 1000 + Math.abs((a.live.rsi ?? 50) - 50);
-    case 'price': return a.price;
-    case 'funding': return a.fundingRate;
-    case 'move0': case 'move1': case 'move2': return a.live.moves?.[+key.slice(4)];
-    default: return a.live[key];
+    case 'move0': case 'move1': case 'move2': case 'move3': case 'move4': return a.moves?.[+key.slice(4)];
+    default: return a[key];
   }
 }
 
@@ -142,7 +112,6 @@ function visible() {
   return data.assets.filter(a => {
     if (q && ![a.name, a.title, a.category].some(v => v && v.toLowerCase().includes(q))) return false;
     if (filters.starred && !starred.has(a.name)) return false;
-    if (filters.signals && (SIDE_RANK[a.closed.side] ?? 0) < 3 && (SIDE_RANK[a.live.side] ?? 0) < 3 && !a.setups?.length) return false;
     return true;
   }).sort((a, b) => {
     const va = sortValue(a, sortKey), vb = sortValue(b, sortKey);
@@ -151,58 +120,39 @@ function visible() {
   });
 }
 
-function renderCards() {
-  const hot = data.assets.filter(a => a.closed.side === 'long' || a.closed.side === 'short' || a.live.side === 'long' || a.live.side === 'short')
-    .sort((a, b) => Math.abs((b.live.rsi ?? 50) - 50) - Math.abs((a.live.rsi ?? 50) - 50));
-  cardsEl.innerHTML = hot.map(a => {
-    const sig = a.closed.side === 'long' || a.closed.side === 'short' ? a.closed : a.live;
-    const pending = sig === a.live ? ` <span class="muted">(${tab === 'stocks' ? 'today, not closed' : 'forming candle'})</span>` : '';
-    return `<div class="card ${sig.side}" data-name="${escapeHtml(a.name)}">
-      <div class="top"><span class="nm">${tickerLink(a)}${a.title ? ` <span class="muted" style="font-size:12px;font-weight:400">${escapeHtml(truncate(a.title, 24))}</span>` : ''}</span>${badge(sig)}</div>
-      <div class="num" style="text-align:left">${fmtPrice(a.price)} · RSI <span class="${rsiClass(sig.rsi)}">${fmt(sig.rsi)}</span> · MA ${fmt(sig.rsiMa)} · diff ${fmt(sig.diff, 1, true)}${pending}</div>
-      <div class="why">${escapeHtml(sig.reason)}</div>
-    </div>`;
-  }).join('');
-}
-
 function render() {
   const shown = visible();
-  const counts = data.assets.reduce((m, a) => (m[a.closed.side] = (m[a.closed.side] || 0) + 1, m), {});
   const setupCounts = data.assets.reduce((m, a) => ((a.setups || []).forEach(s => m[s] = (m[s] || 0) + 1), m), {});
-  summaryEl.textContent = `${shown.length} of ${data.assets.length} assets · ${counts.long || 0} long · ${counts.short || 0} short · ${(counts['watch-long'] || 0) + (counts['watch-short'] || 0)} at an extreme`
+  summaryEl.textContent = `${shown.length} of ${data.assets.length} assets`
     + (tab === 'stocks' ? ` · ${setupCounts['deep-demand'] || 0} deep demand` : '');
   emptyEl.classList.toggle('hidden', shown.length > 0);
   for (const b of filterButtons) b.setAttribute('aria-pressed', String(!!filters[b.dataset.filter]));
   for (const th of headers) {
     th.setAttribute('aria-sort', th.dataset.key === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
   }
-  if (view === 'signals') headingEl.textContent = TABS[tab].heading;
-  signalHeadEl.textContent = tab === 'stocks' ? 'Signal (closed day)' : 'Signal (closed 4h)';
-  for (const b of document.querySelectorAll('[data-move]')) b.textContent = data.moveLabels?.[+b.dataset.move] ?? '';
-  for (const el of document.querySelectorAll('.funding-col')) el.classList.toggle('off', tab !== 'perps');
+  headingEl.textContent = TABS[tab].heading;
+  const moveLabels = data.moveLabels || [];
+  for (const b of document.querySelectorAll('[data-move]')) {
+    b.textContent = moveLabels[+b.dataset.move] ?? '';
+    b.closest('th').classList.toggle('hidden', +b.dataset.move >= moveLabels.length);
+  }
   for (const b of tabButtons) {
-    b.setAttribute('aria-selected', String(view === 'signals' && b.dataset.tab === tab));
+    b.setAttribute('aria-selected', String(b.dataset.tab === tab));
     const c = cache[b.dataset.tab];
     document.getElementById(`count-${b.dataset.tab}`).textContent = c ? `(${c.assets.length})` : '';
   }
 
   rowsEl.innerHTML = shown.map(a => {
-    const l = a.live;
     const row = `<tr class="row" data-name="${escapeHtml(a.name)}">
       <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${tickerLink(a)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : a.category)}</span>${setupChips(a)}${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
-      <td>${badge(a.closed)}</td>
-      <td>${badge(l)}</td>
       <td class="num">${fmtPrice(a.price)}</td>
-      <td class="num ${rsiClass(l.rsi)}">${fmt(l.rsi)}${rsiBar(l.rsi)}</td>
-      <td class="num">${fmt(l.rsiMa)}</td>
-      <td class="num ${l.diff == null ? '' : l.diff >= 0 ? 'pos' : 'neg'}">${fmt(l.diff, 1, true)}</td>
-      ${pctCell(l.moves?.[0])}${pctCell(l.moves?.[1])}${pctCell(l.moves?.[2])}
-      <td class="num funding-col${tab === 'perps' ? '' : ' off'}">${a.fundingRate ? (a.fundingRate * 100).toFixed(4) + '%' : '–'}</td>
+      <td class="num ${rsiClass(a.rsi)}">${fmt(a.rsi)}${rsiBar(a.rsi)}</td>
+      <td class="num">${fmt(a.rsiMa)}</td>
+      <td class="num ${a.diff == null ? '' : a.diff >= 0 ? 'pos' : 'neg'}">${fmt(a.diff, 1, true)}</td>
+      ${moveLabels.map((_, i) => pctCell(a.moves?.[i])).join('')}
     </tr>`;
     if (!open.has(a.name)) return row;
-    return row + `<tr class="detail"><td colspan="11">
-      <div><b>Closed ${tab === 'stocks' ? 'day' : '4h'}:</b> ${escapeHtml(a.closed.reason)}</div>
-      <div><b>Live:</b> ${escapeHtml(l.reason)}</div>
+    return row + `<tr class="detail"><td colspan="${5 + moveLabels.length}">
       <div class="chart-slot" data-slot="${escapeHtml(a.name)}"></div>
       <div class="muted">${a.candles} ${tab === 'stocks' ? 'daily bars' : 'candles'} loaded · ${tab === 'stocks'
         ? `<a href="chart.html?symbol=${encodeURIComponent(a.name)}">Open zone chart</a>`
@@ -215,7 +165,6 @@ function render() {
     const [t, name] = key.split('|');
     if (t !== tab || !open.has(name)) destroyChart(key);
   }
-  renderCards();
 }
 
 const charts = new Map();
@@ -405,16 +354,6 @@ rowsEl.addEventListener('click', e => {
   render();
 });
 
-cardsEl.addEventListener('click', e => {
-  if (e.target.closest('.ticker-link')) return;
-  const card = e.target.closest('.card');
-  if (!card) return;
-  open.add(card.dataset.name);
-  searchEl.value = '';
-  render();
-  rowsEl.querySelector(`tr.row[data-name="${CSS.escape(card.dataset.name)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-});
-
 for (const b of filterButtons) {
   b.addEventListener('click', () => {
     filters[b.dataset.filter] = !filters[b.dataset.filter];
@@ -427,7 +366,6 @@ searchEl.addEventListener('input', render);
 
 for (const b of tabButtons) {
   b.addEventListener('click', () => {
-    if (view !== 'signals') showView('signals');
     if (b.dataset.tab === tab) return;
     tab = b.dataset.tab;
     save(TAB_KEY, tab);
@@ -455,11 +393,10 @@ for (const th of headers) {
 
 function footText(p) {
   const when = data.updatedAt ? new Date(data.updatedAt * 1000).toLocaleTimeString() : 'loading…';
-  const unit = tab === 'stocks' ? 'trading days' : '4h candles';
   const source = tab === 'stocks'
     ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
-    : '4h candles from Polymarket perps.';
-  return `Updated ${when}. ${source} RSI ${p.Period} with a ${p.MAPeriod}-period MA. LONG: RSI touched ≤ ${p.Low} in the last ${p.Window} ${unit} and is now rising and turning up against its MA. SHORT: RSI touched ≥ ${p.High} and is rolling over. "Oversold/Overbought, wait for turn" means RSI is at the extreme but still moving with the trend. The Signal column uses only closed ${tab === 'stocks' ? 'days' : 'candles'}; Live includes the one still forming. Not financial advice.`;
+    : 'RSI uses 4h candles from Polymarket perps, including the one still forming; price changes compare the mark price with 15-minute candles.';
+  return `Updated ${when}. ${source} RSI ${p.Period} with a ${p.MAPeriod}-period MA. Oversold at ${p.Low} or lower, overbought at ${p.High} or higher. Not financial advice.`;
 }
 
 async function refresh() {
@@ -483,8 +420,5 @@ async function refresh() {
   }
 }
 
-carryTabEl.addEventListener('click', () => showView('carry'));
-
 refresh();
 setInterval(refresh, 60000);
-window.addEventListener('DOMContentLoaded', () => showView(view));

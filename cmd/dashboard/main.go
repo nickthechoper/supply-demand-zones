@@ -45,17 +45,15 @@ func main() {
 	fetchPacing := flag.Duration("fetch-pacing", time.Second, "delay between individual Yahoo Finance requests made by the background worker")
 	logPath := flag.String("log-file", "data/dashboard.log", "file that receives all log output, including routine fetch activity kept off the terminal")
 	alertDepth := flag.Float64("alert-depth", 0.05, "how far up the demand zone, as a fraction of its height from the bottom, still counts as its low end")
-	perpsOn := flag.Bool("perps", true, "watch Polymarket perps on 4h candles for RSI long/short setups")
+	perpsOn := flag.Bool("perps", true, "show Polymarket perps with 4h RSI and price changes")
 	perpsSymbols := flag.String("perps-symbols", "BTC,ETH,XRP", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty with no categories watches all)")
 	perpsCategories := flag.String("perps-categories", "equity", "comma-separated perp categories to watch in full on top of -perps-symbols, e.g. equity,index,pre_ipo")
-	perpsLow := flag.Float64("perps-rsi-low", 17, "RSI level that counts as oversold (long setups)")
-	perpsHigh := flag.Float64("perps-rsi-high", 83, "RSI level that counts as overbought (short setups)")
+	perpsLow := flag.Float64("perps-rsi-low", 17, "RSI level that counts as oversold")
+	perpsHigh := flag.Float64("perps-rsi-high", 83, "RSI level that counts as overbought")
 	perpsRSIPeriod := flag.Int("perps-rsi-period", 14, "RSI length")
 	perpsMAPeriod := flag.Int("perps-rsi-ma", 14, "length of the simple moving average of RSI")
-	perpsWindow := flag.Int("perps-window", 6, "4h candles back an RSI extreme still counts once RSI turns (6 = 24h)")
 	perpsHistory := flag.Int("perps-history", 0, "4h candles kept per perp, used for RSI and charts (0 keeps the full history the API has)")
 	perpsRefresh := flag.Duration("perps-refresh", 10*time.Minute, "how often to refresh perps candles")
-	stocksWindow := flag.Int("stocks-rsi-window", 3, "trading days back an RSI extreme still counts once a tracked stock's daily RSI turns")
 	shortHistory := flag.Int("short-history-days", 730, "calendar days of FINRA daily short volume to keep downloaded for tracked stocks (0 disables)")
 	shortSpike := flag.Float64("short-spike-pts", 10, "points above its own 20-day average a stock's short volume share must reach to count as a spike")
 	flag.Parse()
@@ -125,9 +123,6 @@ func main() {
 		MAPeriod: *perpsMAPeriod,
 		Low:      *perpsLow,
 		High:     *perpsHigh,
-		Window:   *stocksWindow,
-		Moves:    [3]int{1, 5, 21},
-		Unit:     "days",
 	}
 
 	worker.BackfillNames(st, trackedSymbols)
@@ -149,9 +144,6 @@ func main() {
 				MAPeriod: *perpsMAPeriod,
 				Low:      *perpsLow,
 				High:     *perpsHigh,
-				Window:   *perpsWindow,
-				Moves:    [3]int{1, 6, 42},
-				Unit:     "4h candles",
 			},
 			Symbols:    splitList(*perpsSymbols),
 			Categories: splitList(*perpsCategories),
@@ -160,8 +152,6 @@ func main() {
 			Pacing:     300 * time.Millisecond,
 		})
 		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
-		funding := &perps.FundingSyncer{Store: st, Watcher: perpsWatcher}
-		go supervise(ctx, "perps funding history", func() { funding.Run(ctx) })
 	}
 
 	workerWake := make(chan struct{}, 1)
