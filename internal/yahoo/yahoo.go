@@ -12,6 +12,8 @@ import (
 
 const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
+var chartClient = &http.Client{Timeout: 20 * time.Second}
+
 type Bar struct {
 	Time   time.Time
 	Open   float64
@@ -56,7 +58,7 @@ func FetchDaily(symbol, rangeStr string) ([]Bar, error) {
 	}
 	req.Header.Set("User-Agent", userAgent)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := chartClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetching yahoo chart data: %w", err)
 	}

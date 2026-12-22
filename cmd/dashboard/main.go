@@ -23,6 +23,7 @@ import (
 	"supplydemand/internal/store"
 	"supplydemand/internal/tic"
 	"supplydemand/internal/worker"
+	"supplydemand/internal/yahoo"
 )
 
 var defaultPeers = map[string][]string{
@@ -149,6 +150,7 @@ func main() {
 			Categories: splitList(*perpsCategories),
 			Refresh:    *perpsRefresh,
 			History:    *perpsHistory,
+			Daily:      dailyCandles,
 			Pacing:     300 * time.Millisecond,
 		})
 		go supervise(ctx, "perps watcher", func() { perpsWatcher.Run(ctx) })
@@ -229,6 +231,18 @@ func main() {
 	case <-shutdownCtx.Done():
 		log.Printf("worker did not stop before shutdown timeout")
 	}
+}
+
+func dailyCandles(symbol string) ([]perps.Candle, error) {
+	bars, err := yahoo.FetchDaily(symbol, "5y")
+	if err != nil {
+		return nil, err
+	}
+	candles := make([]perps.Candle, len(bars))
+	for i, b := range bars {
+		candles[i] = perps.Candle(b)
+	}
+	return candles, nil
 }
 
 func splitList(s string) []string {

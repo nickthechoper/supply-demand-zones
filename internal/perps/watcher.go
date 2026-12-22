@@ -18,14 +18,24 @@ type Asset struct {
 	Price   float64
 	Candles []Candle
 	Fine    []Candle
+	Daily   []Candle
 	Moves   []float64
 	Series  rsi.Series
 	Err     string
+
+	dailyDue time.Time
 }
 
-var MoveWindows = []time.Duration{time.Hour, 4 * time.Hour, 12 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}
+const day = 24 * time.Hour
 
-const fineHistory = 7*24*time.Hour + time.Hour
+var MoveWindows = []time.Duration{time.Hour, 4 * time.Hour, 12 * time.Hour, day, 7 * day, 14 * day, 30 * day, 91 * day, 182 * day, 365 * day, 730 * day}
+
+const (
+	fineHistory   = 7*day + time.Hour
+	dailyRefresh  = 12 * time.Hour
+	dailyRetry    = time.Hour
+	dailyMaxDrift = 0.25
+)
 
 type Snapshot struct {
 	Assets    []Asset
@@ -49,6 +59,7 @@ type Config struct {
 	Refresh    time.Duration
 	Pacing     time.Duration
 	History    int
+	Daily      func(symbol string) ([]Candle, error)
 	OnUpdate   func(Snapshot)
 }
 
@@ -162,6 +173,7 @@ func (w *Watcher) refresh(ctx context.Context) {
 			err = errNoCandles
 		}
 		a.Fine = w.fineCandles(ctx, in, prev[in.ID].Fine, now)
+		a.Daily, a.dailyDue = w.dailyCandles(in, prev[in.ID], now)
 		if ctx.Err() != nil {
 			return
 		}
@@ -222,6 +234,19 @@ func (w *Watcher) fineCandles(ctx context.Context, in Instrument, cached []Candl
 	return mergeCandles(since, cached, fetched)
 }
 
+func (w *Watcher) dailyCandles(in Instrument, prev Asset, now time.Time) ([]Candle, time.Time) {
+	symbol := in.dailySymbol()
+	if w.cfg.Daily == nil || symbol == "" || now.Before(prev.dailyDue) {
+		return prev.Daily, prev.dailyDue
+	}
+	daily, err := w.cfg.Daily(symbol)
+	if err != nil {
+		log.Printf("perps: daily history for %s: %v", in.Name(), err)
+		return prev.Daily, now.Add(dailyRetry)
+	}
+	return daily, now.Add(dailyRefresh)
+}
+
 var errNoCandles = errors.New("no candles returned")
 
 func mergeCandles(since time.Time, lists ...[]Candle) []Candle {
@@ -267,10 +292,18 @@ func change(a Asset, window time.Duration, now time.Time) float64 {
 	if past == 0 && window >= Interval {
 		past = priceAt(a.Candles, Interval, at)
 	}
+	if past == 0 && window >= day && sameAsset(a) {
+		past = priceAt(a.Daily, 0, at)
+	}
 	if past == 0 || a.Price == 0 {
 		return math.NaN()
 	}
 	return (a.Price/past - 1) * 100
+}
+
+func sameAsset(a Asset) bool {
+	n := len(a.Daily)
+	return n > 0 && a.Price > 0 && math.Abs(a.Daily[n-1].Close/a.Price-1) <= dailyMaxDrift
 }
 
 func priceAt(candles []Candle, interval time.Duration, at time.Time) float64 {

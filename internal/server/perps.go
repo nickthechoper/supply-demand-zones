@@ -14,14 +14,15 @@ import (
 )
 
 const (
-	stockRSIBars     = 300
+	stockChartBars   = 300
+	stockMoveHistory = 505
 	stockRSICacheTTL = 2 * time.Minute
 )
 
 var (
-	perpMoveLabels  = []string{"1h", "4h", "12h", "1d", "7d"}
-	stockMoveLabels = []string{"1d", "5d", "1m"}
-	stockMoveBars   = []int{1, 5, 21}
+	perpMoveLabels  = []string{"1h", "4h", "12h", "1d", "7d", "14d", "1m", "3m", "6m", "1y", "2y"}
+	stockMoveLabels = []string{"1d", "5d", "14d", "1m", "3m", "6m", "1y", "2y"}
+	stockMoveBars   = []int{1, 5, 10, 21, 63, 126, 252, 504}
 )
 
 type perpPointDTO struct {
@@ -42,9 +43,6 @@ type perpAssetDTO struct {
 	Leverage int            `json:"leverage,omitempty"`
 	Price    float64        `json:"price"`
 	Candles  int            `json:"candles"`
-	RSI      *float64       `json:"rsi"`
-	RSIMA    *float64       `json:"rsiMa"`
-	Diff     *float64       `json:"diff"`
 	Moves    []*float64     `json:"moves"`
 	Setups   []string       `json:"setups,omitempty"`
 	History  []perpPointDTO `json:"history,omitempty"`
@@ -66,9 +64,7 @@ type stockRSICache struct {
 	resp    perpsResponse
 }
 
-func (d *perpAssetDTO) setReadings(series rsi.Series, moves []float64) {
-	r, ma := series.Last()
-	d.RSI, d.RSIMA, d.Diff = perps.Finite(r), perps.Finite(ma), perps.Finite(r-ma)
+func (d *perpAssetDTO) setMoves(moves []float64) {
 	d.Moves = make([]*float64, len(moves))
 	for i, m := range moves {
 		d.Moves[i] = perps.Finite(m)
@@ -143,7 +139,7 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 			Candles:  len(a.Candles),
 			Error:    a.Err,
 		}
-		dto.setReadings(a.Series, a.Moves)
+		dto.setMoves(a.Moves)
 		if detail != "" {
 			bars := make([]ohlc, len(a.Candles))
 			for i, c := range a.Candles {
@@ -177,16 +173,15 @@ func (s *Server) perpNames() map[string]bool {
 }
 
 func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error) {
-	all, err := s.store.LatestBars(symbol, max(stockRSIBars, s.config.Lookback))
+	all, err := s.store.LatestBars(symbol, max(stockMoveHistory, s.config.Lookback))
 	if err != nil {
 		return perpAssetDTO{}, err
 	}
-	bars := all[max(len(all)-stockRSIBars, 0):]
-	closes := make([]float64, len(bars))
-	for i, b := range bars {
+	bars := all[max(len(all)-stockChartBars, 0):]
+	closes := make([]float64, len(all))
+	for i, b := range all {
 		closes[i] = b.Close
 	}
-	series := rsi.EvaluateSeries(closes, s.config.StockRSI)
 	moves := make([]float64, len(stockMoveBars))
 	for i, n := range stockMoveBars {
 		moves[i] = rsi.Change(closes, n)
@@ -197,12 +192,13 @@ func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error
 		Category: "stock",
 		Candles:  len(bars),
 	}
-	dto.setReadings(series, moves)
+	dto.setMoves(moves)
 	if len(bars) > 0 {
 		dto.Price = bars[len(bars)-1].Close
 	}
 	dto.Setups = s.stockSetups(all)
 	if full {
+		series := rsi.EvaluateSeries(closes[len(closes)-len(bars):], s.config.StockRSI)
 		points := make([]ohlc, len(bars))
 		for i, b := range bars {
 			points[i] = ohlc{b.Time, b.Open, b.High, b.Low, b.Close}

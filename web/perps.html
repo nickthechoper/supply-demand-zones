@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Perps RSI — Supply &amp; Demand Dashboard</title>
+<title>Perps — Supply &amp; Demand Dashboard</title>
 <style>
   :root {
     --bg: #0e1117;
@@ -64,7 +64,7 @@
   header .nav-link:hover { border-color: var(--supply); }
   header .nav-link[aria-current="page"] { background: var(--supply); border-color: var(--supply); color: #fff; cursor: default; user-select: none; }
 
-  main { max-width: 1280px; margin: 0 auto; padding: var(--space-5) var(--space-6) var(--space-6); }
+  main { max-width: 1480px; margin: 0 auto; padding: var(--space-5) var(--space-6) var(--space-6); }
 
   .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-4); }
   .title-row h2 { margin: 0; font-size: 22px; }
@@ -108,11 +108,6 @@
   .setup { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; color: var(--pos); border: 1px dashed var(--pos); white-space: nowrap; }
   .star { background: none; border: 0; cursor: pointer; color: var(--faint); font-size: 15px; padding: 0 4px 0 0; }
   .star[aria-pressed="true"] { color: var(--warn); }
-  .rsi-bar { position: relative; display: inline-block; width: 90px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; margin-left: 6px; overflow: hidden; }
-  .rsi-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--muted); }
-  .rsi-bar .fill.low { background: var(--pos); }
-  .rsi-bar .fill.high { background: var(--neg); }
-  .rsi-bar .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--bg); }
   .chart-slot { margin: var(--space-2) 0; }
   .detail-chart { background: #0e1117; border: 1px solid var(--border); border-radius: 8px; padding: var(--space-2); }
   .detail-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); padding: 2px 4px 6px; font-variant-numeric: tabular-nums; }
@@ -162,14 +157,17 @@
           <tr>
             <th data-key="name" aria-sort="none"><button type="button">Asset</button></th>
             <th class="num" data-key="price" aria-sort="none"><button type="button">Price</button></th>
-            <th class="num" data-key="rsi" aria-sort="descending"><button type="button">RSI</button></th>
-            <th class="num" data-key="rsiMa" aria-sort="none"><button type="button">RSI MA</button></th>
-            <th class="num" data-key="diff" aria-sort="none"><button type="button">RSI − MA</button></th>
-            <th class="num" data-key="move0" aria-sort="none"><button type="button" data-move="0">1h</button></th>
-            <th class="num" data-key="move1" aria-sort="none"><button type="button" data-move="1">4h</button></th>
-            <th class="num" data-key="move2" aria-sort="none"><button type="button" data-move="2">12h</button></th>
-            <th class="num" data-key="move3" aria-sort="none"><button type="button" data-move="3">1d</button></th>
-            <th class="num" data-key="move4" aria-sort="none"><button type="button" data-move="4">7d</button></th>
+            <th class="num" data-key="move0" aria-sort="none"><button type="button" data-move="0"></button></th>
+            <th class="num" data-key="move1" aria-sort="none"><button type="button" data-move="1"></button></th>
+            <th class="num" data-key="move2" aria-sort="none"><button type="button" data-move="2"></button></th>
+            <th class="num" data-key="move3" aria-sort="none"><button type="button" data-move="3"></button></th>
+            <th class="num" data-key="move4" aria-sort="none"><button type="button" data-move="4"></button></th>
+            <th class="num" data-key="move5" aria-sort="none"><button type="button" data-move="5"></button></th>
+            <th class="num" data-key="move6" aria-sort="none"><button type="button" data-move="6"></button></th>
+            <th class="num" data-key="move7" aria-sort="none"><button type="button" data-move="7"></button></th>
+            <th class="num" data-key="move8" aria-sort="none"><button type="button" data-move="8"></button></th>
+            <th class="num" data-key="move9" aria-sort="none"><button type="button" data-move="9"></button></th>
+            <th class="num" data-key="move10" aria-sort="none"><button type="button" data-move="10"></button></th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
