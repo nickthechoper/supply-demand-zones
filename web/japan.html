@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Japan Bond Flows — Supply &amp; Demand Dashboard</title>
+<link rel="stylesheet" href="header.css" />
 <style>
   :root {
     --bg: #0e1117;
@@ -34,7 +35,6 @@
   .trend-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
   .trend-legend i.line { height: 2px; width: 14px; }
   * { box-sizing: border-box; }
-  html { scrollbar-gutter: stable; }
   body {
     margin: 0;
     font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -48,29 +48,6 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .num { font-variant-numeric: tabular-nums; }
   .hidden { display: none !important; }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    height: 68px;
-    padding: 0 var(--space-6);
-    border-bottom: 1px solid var(--border);
-  }
-  header h1 { font-size: 18px; margin: 0; }
-  header .page-nav { display: flex; gap: var(--space-3); margin-left: auto; flex-shrink: 0; }
-  header .nav-link {
-    line-height: 18px;
-    white-space: nowrap;
-    color: var(--text);
-    text-decoration: none;
-    font-size: 13px;
-    border: 1px solid var(--border);
-    padding: var(--space-2) var(--space-4);
-    border-radius: 8px;
-  }
-  header .nav-link:hover { border-color: var(--supply); }
-  header .nav-link[aria-current="page"] { background: var(--supply); border-color: var(--supply); color: #fff; cursor: default; user-select: none; }
 
   main { max-width: 1600px; margin: 0 auto; padding: var(--space-5) var(--space-6) var(--space-6); }
 
@@ -184,8 +161,6 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 760px) {
-    header { flex-wrap: wrap; padding: var(--space-3) var(--space-4); height: auto; }
-    header .page-nav { margin-left: 0; flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
     main { padding: var(--space-4); }
     .kpis { grid-template-columns: 1fr; }
     .card-head .tools { margin-left: 0; }

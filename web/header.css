@@ -1,0 +1,37 @@
+html { scrollbar-gutter: stable; }
+
+header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 68px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--border);
+  line-height: 1.45;
+}
+header h1 { font-size: 18px; margin: 0; white-space: nowrap; }
+header .page-nav { display: flex; gap: 12px; margin-left: auto; flex-shrink: 0; }
+header .nav-link {
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  padding: 8px 16px;
+  border-radius: 8px;
+}
+header .nav-link:hover { border-color: var(--supply); }
+header .nav-link[aria-current="page"] {
+  background: var(--supply);
+  border-color: var(--supply);
+  color: #fff;
+  cursor: default;
+  user-select: none;
+}
+
+@media (max-width: 760px) {
+  header { flex-wrap: wrap; height: auto; padding: 12px 16px; }
+  header .page-nav { margin-left: 0; flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
+}
