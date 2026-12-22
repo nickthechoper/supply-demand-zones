@@ -7,10 +7,8 @@ import (
 	"math"
 	"net/http"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"supplydemand/internal/boj"
@@ -37,18 +35,13 @@ type Config struct {
 	Perps          *perps.Watcher
 	StockRSI       rsi.Params
 	ShortSpike     float64
-	PerpsHold      int
-	StocksHold     int
 	SymbolsChanged func()
 }
 
 type Server struct {
-	store       *store.Store
-	config      Config
-	stockRSI    stockRSICache
-	backtests   backtestCache
-	signals     signalCache
-	stockInputs stockInputCache
+	store    *store.Store
+	config   Config
+	stockRSI stockRSICache
 }
 
 func New(st *store.Store, cfg Config) *Server {
@@ -112,8 +105,6 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/company", s.handleCompany)
 	mux.HandleFunc("/api/refresh", s.handleRefresh)
 	mux.HandleFunc("/api/screener", s.handleScreener)
-	mux.HandleFunc("/api/insider", s.handleInsider)
-	mux.HandleFunc("/api/insider/recent", s.handleInsiderRecent)
 	mux.HandleFunc("/api/insider/latest", s.handleInsiderLatest)
 	mux.HandleFunc("/api/note", s.handleNote)
 	mux.HandleFunc("/api/favorite", s.handleFavorite)
@@ -123,8 +114,6 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/us-flows", s.handleUSFlows)
 	mux.HandleFunc("/api/perps", s.handlePerps)
 	mux.HandleFunc("/api/rsi/stocks", s.handleStocksRSI)
-	mux.HandleFunc("/api/backtest", s.handleBacktest)
-	mux.HandleFunc("/api/running", s.handleRunning)
 	mux.HandleFunc("/api/perps/carry", s.handleCarry)
 	mux.HandleFunc("/api/shorts", s.handleShorts)
 	files := http.FileServer(http.Dir(s.config.WebDir))
@@ -736,49 +725,6 @@ func (s *Server) handleFavorite(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleInsider(w http.ResponseWriter, r *http.Request) {
-	symbol := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("symbol")))
-	if !tickerRe.MatchString(symbol) {
-		http.Error(w, fmt.Sprintf("invalid symbol %q", symbol), http.StatusBadRequest)
-		return
-	}
-	days := 365
-	if d, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && d > 0 && d <= 3650 {
-		days = d
-	}
-
-	var prices []pricePointDTO
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		prices = s.insiderPrices(symbol, days)
-	}()
-	trades, fetchedAt, err := s.insiderTrades(symbol, days)
-	wg.Wait()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return
-	}
-
-	name, err := s.store.SymbolName(symbol)
-	if err != nil {
-		log.Printf("looking up name for %s: %v", symbol, err)
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(map[string]any{
-		"symbol":    symbol,
-		"name":      name,
-		"days":      days,
-		"trades":    trades,
-		"prices":    prices,
-		"fetchedAt": fetchedAt,
-	}); err != nil {
-		log.Printf("encoding /api/insider response: %v", err)
-	}
-}
-
 func (s *Server) handleBonds(w http.ResponseWriter, r *http.Request) {
 	symbol := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("symbol")))
 	if !tickerRe.MatchString(symbol) {
@@ -899,57 +845,6 @@ func (s *Server) handleUSFlows(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-type recentTradeDTO struct {
-	Symbol string `json:"symbol"`
-	Name   string `json:"name"`
-	openinsider.Trade
-}
-
-func (s *Server) handleInsiderRecent(w http.ResponseWriter, r *http.Request) {
-	days := 30
-	if d, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && d > 0 && d <= openinsider.WindowDays {
-		days = d
-	}
-	infos, err := s.store.ListSymbolInfo()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	out := []recentTradeDTO{}
-	var oldest time.Time
-	for _, info := range infos {
-		trades, fetchedAt, ok, err := s.store.InsiderTrades(info.Symbol)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !ok {
-			continue
-		}
-		if oldest.IsZero() || fetchedAt.Before(oldest) {
-			oldest = fetchedAt
-		}
-		for _, t := range openinsider.Within(trades, days) {
-			out = append(out, recentTradeDTO{Symbol: info.Symbol, Name: info.Name, Trade: t})
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].TradeDate != out[j].TradeDate {
-			return out[i].TradeDate > out[j].TradeDate
-		}
-		return out[i].FilingDate > out[j].FilingDate
-	})
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(map[string]any{
-		"days":      days,
-		"trades":    out,
-		"tickers":   len(infos),
-		"fetchedAt": oldest.Unix(),
-	}); err != nil {
-		log.Printf("encoding /api/insider/recent response: %v", err)
-	}
-}
-
 func (s *Server) handleInsiderLatest(w http.ResponseWriter, r *http.Request) {
 	days := 3
 	if d, err := strconv.Atoi(r.URL.Query().Get("days")); err == nil && d > 0 && d <= 30 {
@@ -970,74 +865,10 @@ func (s *Server) handleInsiderLatest(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) insiderTrades(symbol string, days int) ([]openinsider.Trade, int64, error) {
-	if days > openinsider.WindowDays || !s.tracked(symbol) {
-		trades, err := openinsider.FetchTrades(symbol, days)
-		return trades, 0, err
-	}
-
-	trades, fetchedAt, ok, err := s.store.InsiderTrades(symbol)
-	if err != nil {
-		return nil, 0, err
-	}
-	if !ok {
-		if trades, err = openinsider.Fetch(symbol, openinsider.WindowDays); err != nil {
-			return nil, 0, err
-		}
-		if err := s.store.SetInsiderTrades(symbol, trades); err != nil {
-			log.Printf("storing insider trades for %s: %v", symbol, err)
-		}
-		fetchedAt = time.Now()
-	}
-	return openinsider.Within(trades, days), fetchedAt.Unix(), nil
-}
-
 func (s *Server) tracked(symbol string) bool {
 	ok, err := s.store.HasSymbol(symbol)
 	if err != nil {
 		log.Printf("checking whether %s is tracked: %v", symbol, err)
 	}
 	return ok
-}
-
-type pricePointDTO struct {
-	Date  string  `json:"date"`
-	Close float64 `json:"close"`
-}
-
-func (s *Server) insiderPrices(symbol string, days int) []pricePointDTO {
-	cutoff := time.Now().UTC().AddDate(0, 0, -days)
-
-	bars, err := s.store.LatestBars(symbol, days)
-	if err != nil {
-		log.Printf("loading stored bars for %s: %v", symbol, err)
-	}
-	if len(bars) == 0 || bars[0].Time.After(cutoff) || time.Since(bars[len(bars)-1].Time) > 7*24*time.Hour {
-		if bars, err = yahoo.FetchDaily(symbol, yahooRange(days)); err != nil {
-			log.Printf("fetching prices for %s insider view: %v", symbol, err)
-			return []pricePointDTO{}
-		}
-	}
-
-	prices := []pricePointDTO{}
-	for _, b := range bars {
-		if b.Time.Before(cutoff) || b.Close == 0 {
-			continue
-		}
-		prices = append(prices, pricePointDTO{Date: b.Time.Format("2006-01-02"), Close: b.Close})
-	}
-	return prices
-}
-
-func yahooRange(days int) string {
-	switch {
-	case days <= 365:
-		return "1y"
-	case days <= 730:
-		return "2y"
-	case days <= 1825:
-		return "5y"
-	default:
-		return "10y"
-	}
 }

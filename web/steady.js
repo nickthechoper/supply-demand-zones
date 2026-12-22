@@ -44,7 +44,7 @@ function render() {
   summaryEl.textContent = `${shown.length} of ${eligible.length} tickers`;
   emptyEl.classList.toggle('hidden', shown.length > 0);
   rowsEl.innerHTML = shown.map(r => `<tr>
-    <td><a class="cell-link" href="chart.html?symbol=${encodeURIComponent(r.symbol)}"><span class="sym">${escapeHtml(r.symbol)}</span>${r.name ? ` <span class="nm">(${escapeHtml(r.name)})</span>` : ''}</a></td>
+    <td><a class="cell-link sym" href="list.html?symbol=${encodeURIComponent(r.symbol)}" title="Show in the list view">${escapeHtml(r.symbol)}</a> <a class="cell-link nm" href="chart.html?symbol=${encodeURIComponent(r.symbol)}" title="Open the chart">${r.name ? `(${escapeHtml(r.name)})` : 'Chart'}</a></td>
     <td class="num ${r.twoYearReturnPct >= 0 ? 'pos' : 'neg'}">${signedPct(r.twoYearReturnPct)}</td>
     <td class="num neg">${signedPct(r.twoYearMaxDrawdownPct)}</td>
   </tr>`).join('');

@@ -423,7 +423,7 @@ function renderTable() {
         <span class="secondary">${filedLabel}</span>
       </td>
       <td class="l company">
-        <span class="primary"><a class="sym" href="insider.html?symbol=${sym}" title="All ${esc(t.ticker)} insider trades">${esc(t.ticker)}</a>${trackTag(t.ticker)}</span>
+        <span class="primary"><a class="sym" href="list.html?symbol=${sym}" title="Show ${esc(t.ticker)} in the list view">${esc(t.ticker)}</a>${trackTag(t.ticker)}</span>
         <span class="secondary" title="${esc(t.company)}">${esc(t.company)}</span>
       </td>
       <td class="l person">

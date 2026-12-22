@@ -12,6 +12,10 @@ let carryData = null;
 let carryStarted = false;
 let carrySort = load('carry.sort', { key: 'apr30d', dir: -1 });
 
+function carryStatCard(title, big, rows, cls = '') {
+  return `<div class="stat-card"><h3>${escapeHtml(title)}</h3><div class="big ${cls}">${big}</div><dl>${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
+}
+
 function carryValue(a, key) {
   if (key === 'name') return a.name;
   if (key === 'oi') return a.openInterestUsd;
@@ -58,13 +62,13 @@ function renderCarry() {
   const steady = with30.filter(a => a.positive30d != null && (a.positive30d >= 90 || a.positive30d <= 10) && Math.abs(a.apr30d) >= 10).length;
   const gap = [...carryData.assets].filter(a => a.premiumNow != null).sort((a, b) => Math.abs(b.premiumNow) - Math.abs(a.premiumNow))[0];
   carryEls.stats.innerHTML = [
-    runStatCard('Highest 30d funding', top ? `${fmt(top.apr30d, 1, true)}%` : '–', [['Perp', top ? escapeHtml(top.name) : '–'], ['Longs paid', top ? `${fmt(top.positive30d, 0)}% of hours` : '–']], top && top.apr30d >= 0 ? 'pos' : 'neg'),
-    runStatCard('Steady carry candidates', String(steady), [['Rule', '|30d APR| ≥ 10% and one side paid ≥ 90% of hours']]),
-    runStatCard('Biggest premium now', gap ? `${fmt(gap.premiumNow, 2, true)}%` : '–', [['Perp', gap ? escapeHtml(gap.name) : '–'], ['Mark / index', gap ? `${fmtPrice(gap.mark)} / ${fmtPrice(gap.index)}` : '–']], gap && gap.premiumNow >= 0 ? 'pos' : 'neg'),
+    carryStatCard('Highest 30d funding', top ? `${fmt(top.apr30d, 1, true)}%` : '–', [['Perp', top ? tickerLink(top) : '–'], ['Longs paid', top ? `${fmt(top.positive30d, 0)}% of hours` : '–']], top && top.apr30d >= 0 ? 'pos' : 'neg'),
+    carryStatCard('Steady carry candidates', String(steady), [['Rule', '|30d APR| ≥ 10% and one side paid ≥ 90% of hours']]),
+    carryStatCard('Biggest premium now', gap ? `${fmt(gap.premiumNow, 2, true)}%` : '–', [['Perp', gap ? tickerLink(gap) : '–'], ['Mark / index', gap ? `${fmtPrice(gap.mark)} / ${fmtPrice(gap.index)}` : '–']], gap && gap.premiumNow >= 0 ? 'pos' : 'neg'),
   ].join('');
 
   carryEls.rows.innerHTML = assets.map(a => `<tr>
-      <td><strong>${escapeHtml(a.name)}</strong><span class="run-market">${escapeHtml(a.category)}</span>${a.historyDone ? '' : '<div class="muted">history loading…</div>'}</td>
+      <td><strong>${tickerLink(a)}</strong><span class="category">${escapeHtml(a.category)}</span>${a.historyDone ? '' : '<div class="muted">history loading…</div>'}</td>
       ${carryPct(a.aprNow)}
       ${carryPct(a.apr24h)}
       ${carryPct(a.apr7d)}

@@ -6,13 +6,11 @@ import (
 	"time"
 
 	"supplydemand/internal/openinsider"
-	"supplydemand/internal/zones"
 )
 
 const (
 	ClusterWindow = 30 * 24 * time.Hour
 	ClusterBuyers = 2
-	zoneRecompute = 10
 )
 
 type Bar struct {
@@ -21,37 +19,6 @@ type Bar struct {
 	Low    float64
 	Close  float64
 	Volume float64
-}
-
-type ZoneParams struct {
-	Lookback int
-	Zones    zones.Params
-	Depth    float64
-}
-
-func DeepDemand(bars []Bar, p ZoneParams) []bool {
-	out := make([]bool, len(bars))
-	if p.Lookback <= 0 {
-		return out
-	}
-	var res zones.Result
-	for i := range bars {
-		if i+1 < p.Lookback {
-			continue
-		}
-		if (i+1-p.Lookback)%zoneRecompute == 0 || i == len(bars)-1 {
-			window := make([]zones.Bar, p.Lookback)
-			for k := range window {
-				b := bars[i+1-p.Lookback+k]
-				window[k] = zones.Bar{High: b.High, Low: b.Low, Volume: b.Volume}
-			}
-			res = zones.Compute(window, p.Zones)
-		}
-		if res.DemandReached {
-			out[i] = bars[i].Close <= res.DemandBtm+(res.DemandTop-res.DemandBtm)*p.Depth
-		}
-	}
-	return out
 }
 
 type Buy struct {

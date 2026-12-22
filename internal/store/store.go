@@ -176,6 +176,10 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("creating bond_history table: %w", err)
 	}
 
+	if _, err := db.Exec(`DROP TABLE IF EXISTS position_alerts`); err != nil {
+		return nil, fmt.Errorf("dropping position_alerts table: %w", err)
+	}
+
 	if _, err := db.Exec(`DROP TABLE IF EXISTS perp_alerts`); err != nil {
 		return nil, fmt.Errorf("dropping perp_alerts table: %w", err)
 	}
@@ -201,12 +205,6 @@ func Open(path string) (*Store, error) {
 			ts            INTEGER NOT NULL,
 			rate          REAL NOT NULL,
 			PRIMARY KEY (instrument_id, ts)
-		)`,
-		`CREATE TABLE IF NOT EXISTS position_alerts (
-			key       TEXT PRIMARY KEY,
-			opened    INTEGER NOT NULL,
-			sold      INTEGER NOT NULL,
-			updated_at INTEGER NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS perp_funding_state (
 			instrument_id INTEGER PRIMARY KEY,
@@ -487,44 +485,6 @@ func (s *Store) SaveShortVolumeDay(date string, found bool, symbols []string, da
 		return fmt.Errorf("stamping short volume day %s: %w", date, err)
 	}
 	return tx.Commit()
-}
-
-type DataMarker struct {
-	Bars   string
-	Shorts string
-}
-
-func (s *Store) DataMarkers() (map[string]DataMarker, error) {
-	out := map[string]DataMarker{}
-	queries := []struct {
-		sql string
-		set func(m *DataMarker, v string)
-	}{
-		{`SELECT symbol, bars_fetched_at || '' FROM symbols`, func(m *DataMarker, v string) { m.Bars += "f" + v }},
-		{`SELECT symbol, MAX(ts) || '/' || COUNT(*) FROM bars GROUP BY symbol`, func(m *DataMarker, v string) { m.Bars += "b" + v }},
-		{`SELECT symbol, MAX(date) || '/' || COUNT(*) FROM short_volume GROUP BY symbol`, func(m *DataMarker, v string) { m.Shorts = v }},
-	}
-	for _, q := range queries {
-		rows, err := s.db.Query(q.sql)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var symbol, v string
-			if err := rows.Scan(&symbol, &v); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			m := out[symbol]
-			q.set(&m, v)
-			out[symbol] = m
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 func (s *Store) ShortVolume(symbol string, limit int) ([]shortvol.Day, error) {
@@ -1121,46 +1081,4 @@ func (s *Store) PremiumStats(now time.Time) (map[int]PremiumStats, error) {
 		out[id] = st
 	}
 	return out, rows.Err()
-}
-
-func (s *Store) FundingRates(id int) ([]time.Time, []float64, error) {
-	rows, err := s.db.Query(`SELECT ts, rate FROM perp_funding WHERE instrument_id = ? ORDER BY ts`, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	var times []time.Time
-	var rates []float64
-	for rows.Next() {
-		var ts int64
-		var r float64
-		if err := rows.Scan(&ts, &r); err != nil {
-			return nil, nil, err
-		}
-		times = append(times, time.UnixMilli(ts).UTC())
-		rates = append(rates, r)
-	}
-	return times, rates, rows.Err()
-}
-
-func (s *Store) PositionAlert(key string) (opened, sold bool, err error) {
-	var o, sd int
-	err = s.db.QueryRow(`SELECT opened, sold FROM position_alerts WHERE key = ?`, key).Scan(&o, &sd)
-	if err == sql.ErrNoRows {
-		return false, false, nil
-	}
-	return o == 1, sd == 1, err
-}
-
-func (s *Store) SetPositionAlert(key string, opened, sold bool) error {
-	b := func(v bool) int {
-		if v {
-			return 1
-		}
-		return 0
-	}
-	_, err := s.db.Exec(`INSERT INTO position_alerts (key, opened, sold, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET opened = excluded.opened, sold = excluded.sold, updated_at = excluded.updated_at`,
-		key, b(opened), b(sold), time.Now().Unix())
-	return err
 }

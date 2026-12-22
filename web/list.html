@@ -208,6 +208,7 @@
   tbody td:first-child { background: var(--bg); }
   tbody tr:nth-child(even) td:first-child { background: linear-gradient(rgba(255,255,255,0.02), rgba(255,255,255,0.02)), var(--bg); }
   tbody tr:hover td:first-child { background: linear-gradient(rgba(33, 87, 243, 0.12), rgba(33, 87, 243, 0.12)), var(--bg); }
+  tbody tr.focused td, tbody tr.focused td:first-child { background: linear-gradient(rgba(33, 87, 243, 0.28), rgba(33, 87, 243, 0.28)), var(--bg); }
   td.symbol { font-weight: 700; }
   td.name { color: var(--muted); }
   .zone-pill {
@@ -321,7 +322,6 @@
     <nav class="page-nav">
       <a class="nav-link" aria-current="page">List view</a>
       <a class="nav-link" id="chart-link" href="chart.html">Chart view</a>
-      <a class="nav-link" id="insider-link" href="insider.html">Insider trades</a>
       <a class="nav-link" href="feed.html">Insider feed</a>
       <a class="nav-link" href="steady.html">Steady climbers</a>
       <a class="nav-link" href="japan.html">Bond flows</a>
