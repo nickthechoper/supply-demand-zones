@@ -11,6 +11,7 @@ import (
 	"supplydemand/internal/perps"
 	"supplydemand/internal/rsi"
 	"supplydemand/internal/yahoo"
+	"supplydemand/internal/zones"
 )
 
 const (
@@ -44,6 +45,9 @@ type perpAssetDTO struct {
 	Price    float64        `json:"price"`
 	Candles  int            `json:"candles"`
 	Moves    []*float64     `json:"moves"`
+	ZonePct  *float64       `json:"zonePct"`
+	ZoneBars int            `json:"zoneBars,omitempty"`
+	ZoneUnit string         `json:"zoneUnit,omitempty"`
 	Setups   []string       `json:"setups,omitempty"`
 	History  []perpPointDTO `json:"history,omitempty"`
 	Error    string         `json:"error,omitempty"`
@@ -69,6 +73,26 @@ func (d *perpAssetDTO) setMoves(moves []float64) {
 	for i, m := range moves {
 		d.Moves[i] = perps.Finite(m)
 	}
+}
+
+func (d *perpAssetDTO) setZone(z zones.Result, bars int, unit string) {
+	d.ZonePct = zonePosition(z, d.Price)
+	if d.ZonePct != nil {
+		d.ZoneBars, d.ZoneUnit = bars, unit
+	}
+}
+
+func (s *Server) setPerpZone(d *perpAssetDTO, a perps.Asset) {
+	candles, daily := a.ZoneCandles()
+	bars := make([]yahoo.Bar, len(candles))
+	for i, c := range candles {
+		bars[i] = yahoo.Bar(c)
+	}
+	unit := "4h candles"
+	if daily {
+		unit = "daily bars"
+	}
+	d.setZone(s.zonesFromBars(bars), min(len(bars), s.config.Lookback), unit)
 }
 
 func unixPtr(t time.Time) *int64 {
@@ -140,6 +164,7 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 			Error:    a.Err,
 		}
 		dto.setMoves(a.Moves)
+		s.setPerpZone(&dto, a)
 		if detail != "" {
 			bars := make([]ohlc, len(a.Candles))
 			for i, c := range a.Candles {
@@ -163,7 +188,7 @@ func (s *Server) perpNames() map[string]bool {
 	}
 	names := map[string]bool{}
 	for _, a := range s.config.Perps.Snapshot().Assets {
-		if a.Category == "crypto" || a.Category == "commodity" {
+		if a.Category != "equity" && a.Category != "index" {
 			continue
 		}
 		names[strings.ToUpper(a.Name())] = true
@@ -196,7 +221,9 @@ func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error
 	if len(bars) > 0 {
 		dto.Price = bars[len(bars)-1].Close
 	}
-	dto.Setups = s.stockSetups(all)
+	z := s.zonesFromBars(all)
+	dto.setZone(z, min(len(all), s.config.Lookback), "daily bars")
+	dto.Setups = s.stockSetups(z, dto.Price)
 	if full {
 		series := rsi.EvaluateSeries(closes[len(closes)-len(bars):], s.config.StockRSI)
 		points := make([]ohlc, len(bars))
@@ -208,16 +235,11 @@ func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error
 	return dto, nil
 }
 
-func (s *Server) stockSetups(bars []yahoo.Bar) []string {
-	var out []string
-	if len(bars) > 0 {
-		z := s.zonesFromBars(bars)
-		last := bars[len(bars)-1].Close
-		if z.DemandReached && last >= z.DemandBtm && last <= z.DemandBtm+(z.DemandTop-z.DemandBtm)*s.config.DeepDemand {
-			out = append(out, "deep-demand")
-		}
+func (s *Server) stockSetups(z zones.Result, last float64) []string {
+	if z.DemandReached && last >= z.DemandBtm && last <= z.DemandBtm+(z.DemandTop-z.DemandBtm)*s.config.DeepDemand {
+		return []string{"deep-demand"}
 	}
-	return out
+	return nil
 }
 
 func (s *Server) handleStocksRSI(w http.ResponseWriter, r *http.Request) {

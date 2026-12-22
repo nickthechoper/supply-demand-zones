@@ -52,7 +52,7 @@ Zones are recomputed from the stored bars on every request, so changing `-lookba
 | `feed.html` | Latest insider trades across the market, served from a daily-refreshed 30-day dataset saved in SQLite. |
 | `steady.html` | Steady climbers: stocks with a smooth two-year uptrend and shallow drawdowns, with a toggle to filter to the steadiest. |
 | `japan.html` | Japanese and US portfolio-investment flows by region and country, from BoJ and Treasury TIC data. |
-| `perps.html` | Price changes in two tabs. **Polymarket perps** shows every perp on 4h candles. **Your stocks** shows your other tracked stocks on daily bars. Each row has price changes from the last hour (or day, for stocks) up to two years. Click a row for a price and RSI chart; star assets to filter them. |
+| `perps.html` | Price changes in two tabs. **Polymarket perps** shows every perp on 4h candles. **Your stocks** shows your other tracked stocks on daily bars. Each row has its zone (the position in the price range, as in the list view) and price changes from the last hour (or day, for stocks) up to two years. Click a row for a price and RSI chart; star assets to filter them. |
 
 Clicking a ticker on any page opens the list view scrolled to that stock, with its row highlighted. If the stock is not tracked yet, the list view offers to add it. On the list view itself, a ticker opens its chart. Crypto perps open as their Yahoo pair, such as `BTC-USD`.
 
@@ -72,7 +72,9 @@ The perps watcher loads 4h candles for every Polymarket perp every `-perps-refre
 
 The change columns, **1h** to **2y**, compare the current mark price with the price that long ago. Up to 7d they use a week of 15-minute candles kept in memory, and beyond that the 4h candles. For dates before Polymarket listed the asset they use Yahoo daily closes for the same ticker, fetched twice a day and ignored when the latest close is more than 25% away from the mark price. An asset with no price that far back shows a dash.
 
-By default it watches BTC, ETH and XRP plus every stock (`equity`) perp. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,index` (empty for none), or turn it off with `-perps=false`.
+**Zone** uses the same calculation as the list view, on the last `-lookback` (500) Yahoo daily bars. Perps without a matching Yahoo ticker, such as private companies, use their last 500 4h candles from Polymarket instead.
+
+By default it watches BTC, ETH and XRP plus every stock (`equity`) and private company (`pre_ipo`, such as OPENAI) perp. The list of perps is reloaded on every refresh, so new listings in those categories appear on their own. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,pre_ipo,index` (empty for none), or turn it off with `-perps=false`.
 
 The **Your stocks** tab shows changes from **1d** to **2y** for every tracked stock that is not a Polymarket stock or index perp, using the daily bars the dashboard already downloads, so it adds no fetching. Stocks in the bottom of their demand zone get a **Deep demand** tag. A stock that is listed on Polymarket appears only on the perps tab. Its columns count trading days (1m is 21, 1y is 252). The RSI levels and lengths in its charts follow the `-perps-rsi-*` flags.
 

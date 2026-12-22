@@ -85,6 +85,10 @@
   .setup { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; color: var(--pos); border: 1px dashed var(--pos); white-space: nowrap; }
   .star { background: none; border: 0; cursor: pointer; color: var(--faint); font-size: 15px; padding: 0 4px 0 0; }
   .star[aria-pressed="true"] { color: var(--warn); }
+  .zone-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .zone-pill.supply { background: rgba(33, 87, 243, 0.22); color: #6f96ff; }
+  .zone-pill.demand { background: rgba(255, 93, 0, 0.22); color: #ff9c5c; }
+  .zone-pill.none { background: rgba(255,255,255,0.06); color: var(--muted); }
   .chart-slot { margin: var(--space-2) 0; }
   .detail-chart { background: #0e1117; border: 1px solid var(--border); border-radius: 8px; padding: var(--space-2); }
   .detail-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); padding: 2px 4px 6px; font-variant-numeric: tabular-nums; }
@@ -124,7 +128,7 @@
     </div>
 
     <div class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="perps" aria-selected="true">Polymarket perps · 4h<span class="count" id="count-perps"></span></button>
+      <button type="button" role="tab" data-tab="perps" aria-selected="true">Polymarket perps<span class="count" id="count-perps"></span></button>
       <button type="button" role="tab" data-tab="stocks" aria-selected="false">Your stocks · daily<span class="count" id="count-stocks"></span></button>
     </div>
 
@@ -134,6 +138,7 @@
           <tr>
             <th data-key="name" aria-sort="none"><button type="button">Asset</button></th>
             <th class="num" data-key="price" aria-sort="none"><button type="button">Price</button></th>
+            <th class="num" data-key="zonePct" aria-sort="none"><button type="button" title="Where the price sits in its range: 0% is the low, 100% is the high">Zone</button></th>
             <th class="num" data-key="move0" aria-sort="none"><button type="button" data-move="0"></button></th>
             <th class="num" data-key="move1" aria-sort="none"><button type="button" data-move="1"></button></th>
             <th class="num" data-key="move2" aria-sort="none"><button type="button" data-move="2"></button></th>

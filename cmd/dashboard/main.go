@@ -48,7 +48,7 @@ func main() {
 	alertDepth := flag.Float64("alert-depth", 0.05, "how far up the demand zone, as a fraction of its height from the bottom, still counts as its low end")
 	perpsOn := flag.Bool("perps", true, "show Polymarket perps with 4h RSI and price changes")
 	perpsSymbols := flag.String("perps-symbols", "BTC,ETH,XRP", "comma-separated perps to watch, e.g. BTC,ETH,NVDA (empty with no categories watches all)")
-	perpsCategories := flag.String("perps-categories", "equity", "comma-separated perp categories to watch in full on top of -perps-symbols, e.g. equity,index,pre_ipo")
+	perpsCategories := flag.String("perps-categories", "equity,pre_ipo", "comma-separated perp categories to watch in full on top of -perps-symbols, e.g. equity,pre_ipo,index")
 	perpsLow := flag.Float64("perps-rsi-low", 17, "RSI level that counts as oversold")
 	perpsHigh := flag.Float64("perps-rsi-high", 83, "RSI level that counts as overbought")
 	perpsRSIPeriod := flag.Int("perps-rsi-period", 14, "RSI length")
