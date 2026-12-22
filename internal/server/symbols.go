@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"supplydemand/internal/yahoo"
 )
@@ -33,6 +34,7 @@ func (s *Server) addSymbol(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, "/api/symbols", map[string]any{"symbol": symbol, "added": false})
 		return
 	}
+	syncedAt := time.Now()
 	bars, err := fetchDaily(symbol, "5y")
 	if err != nil || len(bars) == 0 {
 		http.Error(w, fmt.Sprintf("Yahoo Finance has no price history for %q", symbol), http.StatusBadRequest)
@@ -42,7 +44,7 @@ func (s *Server) addSymbol(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.store.UpsertBars(symbol, bars); err != nil {
+	if err := s.store.ReplaceHistory(symbol, bars, syncedAt); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

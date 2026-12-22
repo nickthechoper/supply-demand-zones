@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -102,6 +103,12 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(`ALTER TABLE symbols ADD COLUMN bars_fetched_at INTEGER NOT NULL DEFAULT 0`); err != nil {
 		if !strings.Contains(err.Error(), "duplicate column name") {
 			return nil, fmt.Errorf("adding bars_fetched_at column to symbols table: %w", err)
+		}
+	}
+
+	if _, err := db.Exec(`ALTER TABLE symbols ADD COLUMN history_synced_at INTEGER NOT NULL DEFAULT 0`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column name") {
+			return nil, fmt.Errorf("adding history_synced_at column to symbols table: %w", err)
 		}
 	}
 
@@ -240,6 +247,10 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+func startOfDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 func (s *Store) UpsertBars(symbol string, bars []yahoo.Bar) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -247,6 +258,81 @@ func (s *Store) UpsertBars(symbol string, bars []yahoo.Bar) error {
 	}
 	defer tx.Rollback()
 
+	if err := upsertBars(tx, symbol, bars); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ReplaceHistory(symbol string, bars []yahoo.Bar, syncedAt time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if len(bars) > 0 {
+		first := startOfDay(bars[0].Time).Unix()
+		factor, err := restatementFactor(tx, symbol, bars)
+		if err != nil {
+			return fmt.Errorf("comparing saved history: %w", err)
+		}
+		if factor != 1 {
+			if _, err := tx.Exec(`
+				UPDATE bars SET open = open * ?1, high = high * ?1, low = low * ?1, close = close * ?1, volume = volume / ?1
+				WHERE symbol = ?2 AND ts < ?3
+			`, factor, symbol, first); err != nil {
+				return fmt.Errorf("rescaling older bars: %w", err)
+			}
+		}
+		if _, err := tx.Exec(`DELETE FROM bars WHERE symbol = ? AND ts >= ?`, symbol, first); err != nil {
+			return fmt.Errorf("removing replaced bars: %w", err)
+		}
+	}
+	if err := upsertBars(tx, symbol, bars); err != nil {
+		return err
+	}
+	if len(bars) > 1 {
+		if _, err := tx.Exec(`UPDATE symbols SET history_synced_at = ? WHERE symbol = ?`, syncedAt.Unix(), symbol); err != nil {
+			return fmt.Errorf("stamping history sync time: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+func restatementFactor(tx *sql.Tx, symbol string, bars []yahoo.Bar) (float64, error) {
+	for _, b := range bars {
+		day := startOfDay(b.Time)
+		var open float64
+		err := tx.QueryRow(`SELECT open FROM bars WHERE symbol = ? AND ts >= ? AND ts < ? ORDER BY ts DESC LIMIT 1`,
+			symbol, day.Unix(), day.AddDate(0, 0, 1).Unix()).Scan(&open)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return 1, err
+		}
+		if open <= 0 || b.Open <= 0 {
+			continue
+		}
+		if factor := b.Open / open; math.Abs(factor-1) > 0.001 {
+			return factor, nil
+		}
+		return 1, nil
+	}
+	return 1, nil
+}
+
+func (s *Store) HistorySyncedAt(symbol string) (time.Time, error) {
+	var ts int64
+	err := s.db.QueryRow(`SELECT history_synced_at FROM symbols WHERE symbol = ?`, symbol).Scan(&ts)
+	if err != nil && err != sql.ErrNoRows {
+		return time.Time{}, err
+	}
+	return unixOrZero(ts), nil
+}
+
+func upsertBars(tx *sql.Tx, symbol string, bars []yahoo.Bar) error {
 	dedupeStmt, err := tx.Prepare(`DELETE FROM bars WHERE symbol = ? AND ts >= ? AND ts < ? AND ts != ?`)
 	if err != nil {
 		return err
@@ -269,7 +355,7 @@ func (s *Store) UpsertBars(symbol string, bars []yahoo.Bar) error {
 	defer stmt.Close()
 
 	for _, b := range bars {
-		dayStart := time.Date(b.Time.Year(), b.Time.Month(), b.Time.Day(), 0, 0, 0, 0, time.UTC)
+		dayStart := startOfDay(b.Time)
 		dayEnd := dayStart.AddDate(0, 0, 1)
 		if _, err := dedupeStmt.Exec(symbol, dayStart.Unix(), dayEnd.Unix(), b.Time.Unix()); err != nil {
 			return fmt.Errorf("removing stale same-day bar for %s: %w", b.Time, err)
@@ -283,7 +369,7 @@ func (s *Store) UpsertBars(symbol string, bars []yahoo.Bar) error {
 		return fmt.Errorf("stamping bars fetch time: %w", err)
 	}
 
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) LatestBars(symbol string, limit int) ([]yahoo.Bar, error) {
