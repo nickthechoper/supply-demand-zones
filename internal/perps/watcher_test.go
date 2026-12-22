@@ -45,6 +45,29 @@ func TestMovesWithoutFineCandles(t *testing.T) {
 	}
 }
 
+func TestZonesUseEachWindowsRange(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	bar := func(ago time.Duration, low, high float64) Candle {
+		return Candle{Time: now.Add(-ago), Open: 100, Close: 100, Low: low, High: high}
+	}
+	a := Asset{
+		Price: 100,
+		Fine:  []Candle{bar(6*time.Hour, 60, 110), bar(3*time.Hour, 80, 120), bar(time.Hour, 90, 110)},
+		Daily: []Candle{bar(800*day, 1, 900), bar(400*day, 0, 400), bar(day, 100, 100)},
+	}
+	a = Evaluate(a, []Candle{bar(20*day, 50, 250), bar(10*day, 75, 175)}, rsi.DefaultParams(), now)
+	for i, w := range map[int]float64{0: 50, 1: 50, 5: 25, 10: 25} {
+		if math.Abs(a.Zones[i]-w) > 1e-9 {
+			t.Errorf("%s zone = %v, want %v", MoveWindows[i], a.Zones[i], w)
+		}
+	}
+	for i := range a.Zones {
+		if math.IsNaN(a.Moves[i]) && !math.IsNaN(a.Zones[i]) {
+			t.Errorf("%s: zone %v but move %v", MoveWindows[i], a.Zones[i], a.Moves[i])
+		}
+	}
+}
+
 func TestLongMovesFallBackToDailyHistory(t *testing.T) {
 	now := time.Date(2026, 12, 22, 13, 0, 0, 0, time.UTC)
 	daily := func(last float64) []Candle {

@@ -142,15 +142,6 @@ func (s *Server) zonesFromBars(bars []yahoo.Bar) zones.Result {
 	})
 }
 
-func zonePosition(z zones.Result, price float64) *float64 {
-	span := z.Max - z.Min
-	if span <= 0 || price <= 0 {
-		return nil
-	}
-	v := min(max((price-z.Min)/span*100, 0), 100)
-	return &v
-}
-
 func (s *Server) symbolFor(r *http.Request) (symbol string, ok bool) {
 	requested := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("symbol")))
 	if requested == "" {
@@ -522,7 +513,7 @@ func (s *Server) handleScreener(w http.ResponseWriter, r *http.Request) {
 			zone = "demand"
 		}
 
-		zonePct := zonePosition(result, last.Close)
+		zonePct := perps.Finite(zones.Position(result.Min, result.Max, last.Close))
 
 		deepDemand := zone == "demand" &&
 			last.Close <= result.DemandBtm+(result.DemandTop-result.DemandBtm)*s.config.DeepDemand

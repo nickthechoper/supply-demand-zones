@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"log"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -45,9 +46,7 @@ type perpAssetDTO struct {
 	Price    float64        `json:"price"`
 	Candles  int            `json:"candles"`
 	Moves    []*float64     `json:"moves"`
-	ZonePct  *float64       `json:"zonePct"`
-	ZoneBars int            `json:"zoneBars,omitempty"`
-	ZoneUnit string         `json:"zoneUnit,omitempty"`
+	Zones    []*float64     `json:"zones"`
 	Setups   []string       `json:"setups,omitempty"`
 	History  []perpPointDTO `json:"history,omitempty"`
 	Error    string         `json:"error,omitempty"`
@@ -68,31 +67,24 @@ type stockRSICache struct {
 	resp    perpsResponse
 }
 
-func (d *perpAssetDTO) setMoves(moves []float64) {
-	d.Moves = make([]*float64, len(moves))
-	for i, m := range moves {
-		d.Moves[i] = perps.Finite(m)
+func finiteAll(values []float64) []*float64 {
+	out := make([]*float64, len(values))
+	for i, v := range values {
+		out[i] = perps.Finite(v)
 	}
+	return out
 }
 
-func (d *perpAssetDTO) setZone(z zones.Result, bars int, unit string) {
-	d.ZonePct = zonePosition(z, d.Price)
-	if d.ZonePct != nil {
-		d.ZoneBars, d.ZoneUnit = bars, unit
+func stockZone(bars []yahoo.Bar, n int) float64 {
+	if len(bars) <= n {
+		return math.NaN()
 	}
-}
-
-func (s *Server) setPerpZone(d *perpAssetDTO, a perps.Asset) {
-	candles, daily := a.ZoneCandles()
-	bars := make([]yahoo.Bar, len(candles))
-	for i, c := range candles {
-		bars[i] = yahoo.Bar(c)
+	last := bars[len(bars)-1].Close
+	low, high := last, last
+	for _, b := range bars[len(bars)-n:] {
+		low, high = min(low, b.Low), max(high, b.High)
 	}
-	unit := "4h candles"
-	if daily {
-		unit = "daily bars"
-	}
-	d.setZone(s.zonesFromBars(bars), min(len(bars), s.config.Lookback), unit)
+	return zones.Position(low, high, last)
 }
 
 func unixPtr(t time.Time) *int64 {
@@ -163,8 +155,7 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 			Candles:  len(a.Candles),
 			Error:    a.Err,
 		}
-		dto.setMoves(a.Moves)
-		s.setPerpZone(&dto, a)
+		dto.Moves, dto.Zones = finiteAll(a.Moves), finiteAll(a.Zones)
 		if detail != "" {
 			bars := make([]ohlc, len(a.Candles))
 			for i, c := range a.Candles {
@@ -208,8 +199,10 @@ func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error
 		closes[i] = b.Close
 	}
 	moves := make([]float64, len(stockMoveBars))
+	positions := make([]float64, len(stockMoveBars))
 	for i, n := range stockMoveBars {
 		moves[i] = rsi.Change(closes, n)
+		positions[i] = stockZone(all, n)
 	}
 	dto := perpAssetDTO{
 		Name:     symbol,
@@ -217,13 +210,11 @@ func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error
 		Category: "stock",
 		Candles:  len(bars),
 	}
-	dto.setMoves(moves)
+	dto.Moves, dto.Zones = finiteAll(moves), finiteAll(positions)
 	if len(bars) > 0 {
 		dto.Price = bars[len(bars)-1].Close
 	}
-	z := s.zonesFromBars(all)
-	dto.setZone(z, min(len(all), s.config.Lookback), "daily bars")
-	dto.Setups = s.stockSetups(z, dto.Price)
+	dto.Setups = s.stockSetups(s.zonesFromBars(all), dto.Price)
 	if full {
 		series := rsi.EvaluateSeries(closes[len(closes)-len(bars):], s.config.StockRSI)
 		points := make([]ohlc, len(bars))

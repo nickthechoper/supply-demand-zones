@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"supplydemand/internal/rsi"
+	"supplydemand/internal/zones"
 )
 
 type Asset struct {
@@ -20,6 +21,7 @@ type Asset struct {
 	Fine    []Candle
 	Daily   []Candle
 	Moves   []float64
+	Zones   []float64
 	Series  rsi.Series
 	Err     string
 
@@ -280,37 +282,41 @@ func Evaluate(a Asset, candles []Candle, p rsi.Params, now time.Time) Asset {
 		a.Price = candles[len(candles)-1].Close
 	}
 	a.Moves = make([]float64, len(MoveWindows))
+	a.Zones = make([]float64, len(MoveWindows))
 	for i, window := range MoveWindows {
-		a.Moves[i] = change(a, window, now)
+		a.Moves[i], a.Zones[i] = readWindow(a, window, now)
 	}
 	return a
 }
 
-func change(a Asset, window time.Duration, now time.Time) float64 {
+func readWindow(a Asset, window time.Duration, now time.Time) (move, zone float64) {
 	at := now.Add(-window)
-	past := priceAt(a.Fine, fineInterval, at)
+	candles, interval := a.Fine, fineInterval
+	past := priceAt(candles, interval, at)
 	if past == 0 && window >= Interval {
-		past = priceAt(a.Candles, Interval, at)
+		candles, interval = a.Candles, Interval
+		past = priceAt(candles, interval, at)
 	}
 	if past == 0 && window >= day && sameAsset(a) {
-		past = priceAt(a.Daily, 0, at)
+		candles, interval = a.Daily, 0
+		past = priceAt(candles, interval, at)
 	}
 	if past == 0 || a.Price == 0 {
-		return math.NaN()
+		return math.NaN(), math.NaN()
 	}
-	return (a.Price/past - 1) * 100
+	low, high := min(past, a.Price), max(past, a.Price)
+	for _, c := range slices.Backward(candles) {
+		if !c.Time.Add(interval).After(at) {
+			break
+		}
+		low, high = min(low, c.Low), max(high, c.High)
+	}
+	return (a.Price/past - 1) * 100, zones.Position(low, high, a.Price)
 }
 
 func sameAsset(a Asset) bool {
 	n := len(a.Daily)
 	return n > 0 && a.Price > 0 && math.Abs(a.Daily[n-1].Close/a.Price-1) <= dailyMaxDrift
-}
-
-func (a Asset) ZoneCandles() (candles []Candle, daily bool) {
-	if sameAsset(a) {
-		return a.Daily, true
-	}
-	return a.Candles, false
 }
 
 func priceAt(candles []Candle, interval time.Duration, at time.Time) float64 {

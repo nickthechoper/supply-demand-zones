@@ -105,6 +105,13 @@ func Compute(bars []Bar, params Params) Result {
 	return res
 }
 
+func Position(low, high, price float64) float64 {
+	if high <= low || price <= 0 {
+		return math.NaN()
+	}
+	return min(max((price-low)/(high-low)*100, 0), 100)
+}
+
 func binVolume(bars []Bar, lo, hi float64) float64 {
 	var total float64
 	for _, b := range bars {
