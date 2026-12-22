@@ -72,6 +72,14 @@ function pctCell(n) {
   return `<td class="num ${n >= 0 ? 'pos' : 'neg'}">${fmt(n, 2, true)}%</td>`;
 }
 
+const CATEGORY_LABELS = { pre_ipo: 'pre-IPO' };
+
+function zonePill(a) {
+  if (a.zonePct == null) return '<span class="zone-pill none">–</span>';
+  const title = `Position in the price range of the last ${a.zoneBars} ${a.zoneUnit}`;
+  return `<span class="zone-pill ${a.zonePct < 50 ? 'demand' : 'supply'}" title="${escapeHtml(title)}">${Number(a.zonePct.toFixed(1))}%</span>`;
+}
+
 const SETUPS = {
   'deep-demand': ['Deep demand', 'Closed in the bottom of its volume demand zone.'],
 };
@@ -124,12 +132,13 @@ function render() {
 
   rowsEl.innerHTML = shown.map(a => {
     const row = `<tr class="row" data-name="${escapeHtml(a.name)}">
-      <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${tickerLink(a)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : a.category)}</span>${setupChips(a)}${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
+      <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${tickerLink(a)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : CATEGORY_LABELS[a.category] || a.category)}</span>${setupChips(a)}${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
       <td class="num">${fmtPrice(a.price)}</td>
+      <td class="num">${zonePill(a)}</td>
       ${moveLabels.map((_, i) => pctCell(a.moves?.[i])).join('')}
     </tr>`;
     if (!open.has(a.name)) return row;
-    return row + `<tr class="detail"><td colspan="${2 + moveLabels.length}">
+    return row + `<tr class="detail"><td colspan="${3 + moveLabels.length}">
       <div class="chart-slot" data-slot="${escapeHtml(a.name)}"></div>
       <div class="muted">${a.candles} ${tab === 'stocks' ? 'daily bars' : 'candles'} loaded · ${tab === 'stocks'
         ? `<a href="chart.html?symbol=${encodeURIComponent(a.name)}">Open zone chart</a>`
@@ -374,7 +383,7 @@ function footText() {
   const source = tab === 'stocks'
     ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
     : 'Changes compare the Polymarket mark price with its price that long ago. Dates before Polymarket listed the asset use daily closes from Yahoo; a dash means there is no price that far back.';
-  return `Updated ${when}. ${source} Click a row for its chart. Not financial advice.`;
+  return `Updated ${when}. ${source} Zone is where the price sits in its range, from 0% at the low to 100% at the high. Click a row for its chart. Not financial advice.`;
 }
 
 async function refresh() {

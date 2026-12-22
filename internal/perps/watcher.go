@@ -306,6 +306,13 @@ func sameAsset(a Asset) bool {
 	return n > 0 && a.Price > 0 && math.Abs(a.Daily[n-1].Close/a.Price-1) <= dailyMaxDrift
 }
 
+func (a Asset) ZoneCandles() (candles []Candle, daily bool) {
+	if sameAsset(a) {
+		return a.Daily, true
+	}
+	return a.Candles, false
+}
+
 func priceAt(candles []Candle, interval time.Duration, at time.Time) float64 {
 	i, found := slices.BinarySearchFunc(candles, at, func(c Candle, t time.Time) int { return c.Time.Compare(t) })
 	if !found {
