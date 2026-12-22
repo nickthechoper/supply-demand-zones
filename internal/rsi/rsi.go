@@ -97,10 +97,3 @@ func EvaluateSeries(closes []float64, p Params) Series {
 	r := Compute(closes, p.Period)
 	return Series{RSI: r, RSIMA: SMA(r, p.MAPeriod)}
 }
-
-func (s Series) Last() (r, ma float64) {
-	if len(s.RSI) == 0 {
-		return math.NaN(), math.NaN()
-	}
-	return s.RSI[len(s.RSI)-1], s.RSIMA[len(s.RSIMA)-1]
-}

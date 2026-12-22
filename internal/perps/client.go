@@ -39,6 +39,16 @@ func (i Instrument) Name() string {
 	return strings.TrimSuffix(s, "-USD")
 }
 
+func (i Instrument) dailySymbol() string {
+	switch i.Category {
+	case "crypto":
+		return i.Name() + "-USD"
+	case "equity":
+		return i.Name()
+	}
+	return ""
+}
+
 type Ticker struct {
 	ID        int    `json:"instrument_id"`
 	MarkPrice string `json:"mark_price"`

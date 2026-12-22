@@ -1,6 +1,6 @@
 const TABS = {
-  perps: { url: '/api/perps', heading: 'Polymarket perps · 4h RSI', star: 'perps.starred' },
-  stocks: { url: '/api/rsi/stocks', heading: 'Your stocks · daily RSI', star: 'stocks.starred' },
+  perps: { url: '/api/perps', heading: 'Polymarket perps', star: 'perps.starred', sort: 'move3' },
+  stocks: { url: '/api/rsi/stocks', heading: 'Your stocks', star: 'stocks.starred', sort: 'move0' },
 };
 const TAB_KEY = 'perps.tab';
 const FILTER_KEY = 'perps.filters';
@@ -18,7 +18,7 @@ const headingEl = document.getElementById('heading');
 let tab = TABS[load(TAB_KEY, 'perps')] ? load(TAB_KEY, 'perps') : 'perps';
 let cache = {};
 let data = { assets: [], params: {}, moveLabels: [] };
-let sortKey = 'rsi';
+let sortKey = TABS[tab].sort;
 let sortDir = -1;
 let open = new Set();
 let starred = new Set(load(TABS[tab].star, []));
@@ -72,22 +72,6 @@ function pctCell(n) {
   return `<td class="num ${n >= 0 ? 'pos' : 'neg'}">${fmt(n, 2, true)}%</td>`;
 }
 
-function rsiClass(v) {
-  const p = data.params;
-  if (v == null) return 'muted';
-  if (v <= p.Low) return 'pos';
-  if (v >= p.High) return 'neg';
-  return '';
-}
-
-function rsiBar(v) {
-  if (v == null) return '';
-  const p = data.params;
-  const pct = Math.min(Math.max(v, 0), 100);
-  const zone = v <= p.Low ? ' low' : v >= p.High ? ' high' : '';
-  return `<span class="rsi-bar" title="RSI ${v.toFixed(1)} of 100 · oversold at ${p.Low}, overbought at ${p.High}"><span class="fill${zone}" style="width:${pct}%"></span><span class="tick" style="left:${p.Low}%"></span><span class="tick" style="left:${p.High}%"></span></span>`;
-}
-
 const SETUPS = {
   'deep-demand': ['Deep demand', 'Closed in the bottom of its volume demand zone.'],
 };
@@ -100,11 +84,7 @@ function setupChips(a) {
 }
 
 function sortValue(a, key) {
-  switch (key) {
-    case 'name': return a.name;
-    case 'move0': case 'move1': case 'move2': case 'move3': case 'move4': return a.moves?.[+key.slice(4)];
-    default: return a[key];
-  }
+  return key.startsWith('move') ? a.moves?.[+key.slice(4)] : a[key];
 }
 
 function visible() {
@@ -146,13 +126,10 @@ function render() {
     const row = `<tr class="row" data-name="${escapeHtml(a.name)}">
       <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${tickerLink(a)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : a.category)}</span>${setupChips(a)}${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
       <td class="num">${fmtPrice(a.price)}</td>
-      <td class="num ${rsiClass(a.rsi)}">${fmt(a.rsi)}${rsiBar(a.rsi)}</td>
-      <td class="num">${fmt(a.rsiMa)}</td>
-      <td class="num ${a.diff == null ? '' : a.diff >= 0 ? 'pos' : 'neg'}">${fmt(a.diff, 1, true)}</td>
       ${moveLabels.map((_, i) => pctCell(a.moves?.[i])).join('')}
     </tr>`;
     if (!open.has(a.name)) return row;
-    return row + `<tr class="detail"><td colspan="${5 + moveLabels.length}">
+    return row + `<tr class="detail"><td colspan="${2 + moveLabels.length}">
       <div class="chart-slot" data-slot="${escapeHtml(a.name)}"></div>
       <div class="muted">${a.candles} ${tab === 'stocks' ? 'daily bars' : 'candles'} loaded · ${tab === 'stocks'
         ? `<a href="chart.html?symbol=${encodeURIComponent(a.name)}">Open zone chart</a>`
@@ -369,6 +346,7 @@ for (const b of tabButtons) {
     if (b.dataset.tab === tab) return;
     tab = b.dataset.tab;
     save(TAB_KEY, tab);
+    if (sortKey.startsWith('move')) sortKey = TABS[tab].sort;
     starred = new Set(load(TABS[tab].star, []));
     open = new Set();
     data = cache[tab] || { assets: [], params: {}, moveLabels: [] };
@@ -391,12 +369,12 @@ for (const th of headers) {
   });
 }
 
-function footText(p) {
+function footText() {
   const when = data.updatedAt ? new Date(data.updatedAt * 1000).toLocaleTimeString() : 'loading…';
   const source = tab === 'stocks'
     ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
-    : 'RSI uses 4h candles from Polymarket perps, including the one still forming; price changes compare the mark price with 15-minute candles.';
-  return `Updated ${when}. ${source} RSI ${p.Period} with a ${p.MAPeriod}-period MA. Oversold at ${p.Low} or lower, overbought at ${p.High} or higher. Not financial advice.`;
+    : 'Changes compare the Polymarket mark price with its price that long ago. Dates before Polymarket listed the asset use daily closes from Yahoo; a dash means there is no price that far back.';
+  return `Updated ${when}. ${source} Click a row for its chart. Not financial advice.`;
 }
 
 async function refresh() {
@@ -408,7 +386,7 @@ async function refresh() {
     cache[want] = body;
     if (want !== tab) return;
     data = body;
-    footEl.textContent = footText(data.params);
+    footEl.textContent = footText();
     if (data.error) footEl.textContent = `Note: ${data.error}. ` + footEl.textContent;
     emptyEl.textContent = 'No assets match.';
     render();
