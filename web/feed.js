@@ -424,7 +424,7 @@ function renderTable() {
       </td>
       <td class="l company">
         <span class="primary"><a class="sym" href="list.html?symbol=${sym}" title="Show ${esc(t.ticker)} in the list view">${esc(t.ticker)}</a>${trackTag(t.ticker)}</span>
-        <span class="secondary"><a class="ext" href="insider.html?symbol=${sym}" title="All ${esc(t.ticker)} insider trades">${esc(t.company || 'Insider trades')}</a></span>
+        <span class="secondary" title="${esc(t.company)}">${esc(t.company)}</span>
       </td>
       <td class="l person">
         <span class="primary">${t.insiderUrl ? `<a class="ext" href="${esc(t.insiderUrl)}" target="_blank" rel="noopener" title="All trades by ${name}">${name}</a>` : name}</span>

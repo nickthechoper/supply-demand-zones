@@ -49,7 +49,6 @@ Zones are recomputed from the stored bars on every request, so changing `-lookba
 | --- | --- |
 | `list.html` (home) | Screener of every tracked symbol: current zone, position in the range, analyst rating and targets, with notes and favorites. |
 | `chart.html` | Price chart with the supply and demand zones, an equilibrium line and the volume profile. Range buttons such as 2Y are available. |
-| `insider.html` | Insider trades for a given symbol. |
 | `feed.html` | Latest insider trades across the market, served from a daily-refreshed 30-day dataset saved in SQLite. |
 | `steady.html` | Steady climbers: stocks with a smooth two-year uptrend and shallow drawdowns, with a toggle to filter to the steadiest. |
 | `japan.html` | Japanese and US portfolio-investment flows by region and country, from BoJ and Treasury TIC data. |

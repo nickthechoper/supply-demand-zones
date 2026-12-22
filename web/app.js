@@ -1172,9 +1172,6 @@ async function loadShorts() {
 async function loadCompanyData() {
   loadBonds();
   loadShorts();
-  const insiderHref = `insider.html?symbol=${encodeURIComponent(currentSymbol)}`;
-  document.getElementById('insider-link').href = insiderHref;
-  document.getElementById('insider-all-link').href = insiderHref;
   document.getElementById('list-link').href = `list.html?symbol=${encodeURIComponent(currentSymbol)}`;
   try {
     const resp = await fetch(`/api/company?symbol=${encodeURIComponent(currentSymbol)}`);

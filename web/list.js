@@ -300,7 +300,7 @@ const COLUMNS = [
   { id: 'netMarginPct', label: 'Net Profit Margin', tdClass: r => pctClass(r.netMarginPct), cell: r => fmtPct(r.netMarginPct) },
   { id: 'recommendationKey', label: 'Rating', cell: r => ratingLabel(r.recommendationKey) },
   { id: 'upsidePct', label: 'Target Upside', tdClass: r => r.upsidePct >= 0 ? 'pos' : 'neg', cell: r => r.upsidePct === undefined || r.upsidePct === null ? '–' : `${r.upsidePct >= 0 ? '+' : ''}${fmt(r.upsidePct)}%` },
-  { id: 'netOpenMarket', label: 'Net Open-Market (12M)', title: 'Open-market insider purchases minus sales over the last 12 months', tdClass: r => r.netOpenMarket ? pctClass(r.netOpenMarket) : '', cell: r => `<a class="cell-link" href="insider.html?symbol=${encodeURIComponent(r.symbol)}">${fmtNetUsd(r.netOpenMarket)}</a>` },
+  { id: 'netOpenMarket', label: 'Net Open-Market (12M)', title: 'Open-market insider purchases minus sales over the last 12 months', tdClass: r => r.netOpenMarket ? pctClass(r.netOpenMarket) : '', cell: r => fmtNetUsd(r.netOpenMarket) },
   { id: 'bondYieldPct', label: 'Bond Yield', title: "Highest yield to maturity among the company's straight (non-convertible) bonds traded in the last 14 days, from FINRA TRACE", tdClass: r => bondYieldClass(r.bondYieldPct), cell: r => bondYieldCell(r) },
   { id: 'shortVolSpike', label: 'Short Vol', title: 'Share of the last day\'s FINRA-reported volume that was short sales, and points above its own 20-day average. Around 40–50% is normal market-making.', cell: r => shortVolCell(r) },
   { id: 'shortPctFloat', label: 'Short Float', title: 'Shares sold short as a % of float, from the twice-monthly short interest report, with the change vs the prior month', cell: r => shortFloatCell(r) },
@@ -502,9 +502,7 @@ document.addEventListener('keydown', e => {
 
 function carrySymbol() {
   if (!focusSymbol) return;
-  const enc = encodeURIComponent(focusSymbol);
-  document.getElementById('chart-link').href = `chart.html?symbol=${enc}`;
-  document.getElementById('insider-link').href = `insider.html?symbol=${enc}`;
+  document.getElementById('chart-link').href = `chart.html?symbol=${encodeURIComponent(focusSymbol)}`;
 }
 
 function revealFocused() {

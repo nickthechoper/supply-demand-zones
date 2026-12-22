@@ -61,9 +61,6 @@ var (
 
 	client = &http.Client{Timeout: 45 * time.Second}
 
-	mu    sync.Mutex
-	cache = map[string]cacheEntry{}
-
 	latestMu    sync.Mutex
 	latestFull  cacheEntry
 	latestSmall = map[int]cacheEntry{}
@@ -74,26 +71,6 @@ var (
 type cacheEntry struct {
 	at     time.Time
 	trades []Trade
-}
-
-func FetchTrades(symbol string, days int) ([]Trade, error) {
-	key := fmt.Sprintf("%s/%d", symbol, days)
-	mu.Lock()
-	if e, ok := cache[key]; ok && time.Since(e.at) < cacheTTL {
-		mu.Unlock()
-		return e.trades, nil
-	}
-	mu.Unlock()
-
-	trades, err := Fetch(symbol, days)
-	if err != nil {
-		return nil, err
-	}
-
-	mu.Lock()
-	cache[key] = cacheEntry{at: time.Now(), trades: trades}
-	mu.Unlock()
-	return trades, nil
 }
 
 func Fetch(symbol string, days int) ([]Trade, error) {
