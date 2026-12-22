@@ -87,27 +87,8 @@
   .tabs button:hover { color: var(--text); }
   .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--supply); }
   .tabs .count { font-weight: 400; color: var(--faint); margin-left: 4px; }
-  .funding-col.off { display: none; }
-  .view-note { font-size: 12px; margin-bottom: var(--space-4); max-width: 900px; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
-  .stat-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
-  .stat-card h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
-  .stat-card .big { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .stat-card dl { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 8px 0 0; font-size: 12px; }
-  .stat-card dt { color: var(--muted); }
-  .stat-card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .category { display: inline-block; margin-left: 6px; font-size: 11px; color: var(--faint); }
   .ticker-link { text-decoration: none; }
   .ticker-link:hover { text-decoration: underline; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); cursor: pointer; }
-  .card:hover { border-color: var(--supply); }
-  .card.long { border-left: 4px solid var(--pos); }
-  .card.short { border-left: 4px solid var(--neg); }
-  .card .top { display: flex; justify-content: space-between; align-items: baseline; }
-  .card .nm { font-weight: 700; font-size: 16px; }
-  .card .why { color: var(--muted); font-size: 12px; margin-top: 4px; }
-
   .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 8px var(--space-3); text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -124,12 +105,6 @@
   .neg { color: var(--neg); }
   .warn { color: var(--warn); }
   .muted { color: var(--muted); }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); }
-  .badge.long { background: rgba(79, 209, 197, .15); color: var(--pos); border-color: var(--pos); }
-  .badge.short { background: rgba(239, 139, 136, .15); color: var(--neg); border-color: var(--neg); }
-  .badge.watch-long { color: var(--pos); }
-  .badge.watch-short { color: var(--neg); }
-  .badge.neutral, .badge.insufficient { color: var(--faint); }
   .setup { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; color: var(--pos); border: 1px dashed var(--pos); white-space: nowrap; }
   .star { background: none; border: 0; cursor: pointer; color: var(--faint); font-size: 15px; padding: 0 4px 0 0; }
   .star[aria-pressed="true"] { color: var(--warn); }
@@ -168,11 +143,10 @@
 
   <main>
     <div class="title-row">
-      <h2 id="heading">RSI signals</h2>
+      <h2 id="heading">Perps</h2>
       <span class="summary" id="summary"></span>
       <div class="filters">
         <input id="search" type="search" placeholder="Filter assets" aria-label="Filter assets" />
-        <button type="button" data-filter="signals" aria-pressed="false">Signals only</button>
         <button type="button" data-filter="starred" aria-pressed="false">Starred</button>
       </div>
     </div>
@@ -180,27 +154,22 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="perps" aria-selected="true">Polymarket perps · 4h<span class="count" id="count-perps"></span></button>
       <button type="button" role="tab" data-tab="stocks" aria-selected="false">Your stocks · daily<span class="count" id="count-stocks"></span></button>
-      <button type="button" role="tab" id="carry-tab" aria-selected="false">Funding</button>
     </div>
-
-    <div id="signals-view">
-    <div class="cards" id="cards"></div>
 
     <div class="panel">
       <table>
         <thead>
           <tr>
             <th data-key="name" aria-sort="none"><button type="button">Asset</button></th>
-            <th data-key="rank" aria-sort="descending"><button type="button" id="signal-head">Signal (closed)</button></th>
-            <th data-key="live" aria-sort="none"><button type="button">Live</button></th>
             <th class="num" data-key="price" aria-sort="none"><button type="button">Price</button></th>
-            <th class="num" data-key="rsi" aria-sort="none"><button type="button">RSI</button></th>
+            <th class="num" data-key="rsi" aria-sort="descending"><button type="button">RSI</button></th>
             <th class="num" data-key="rsiMa" aria-sort="none"><button type="button">RSI MA</button></th>
             <th class="num" data-key="diff" aria-sort="none"><button type="button">RSI − MA</button></th>
-            <th class="num" data-key="move0" aria-sort="none"><button type="button" data-move="0">4h</button></th>
-            <th class="num" data-key="move1" aria-sort="none"><button type="button" data-move="1">24h</button></th>
-            <th class="num" data-key="move2" aria-sort="none"><button type="button" data-move="2">7d</button></th>
-            <th class="num funding-col" data-key="funding" aria-sort="none"><button type="button">Funding/h</button></th>
+            <th class="num" data-key="move0" aria-sort="none"><button type="button" data-move="0">1h</button></th>
+            <th class="num" data-key="move1" aria-sort="none"><button type="button" data-move="1">4h</button></th>
+            <th class="num" data-key="move2" aria-sort="none"><button type="button" data-move="2">12h</button></th>
+            <th class="num" data-key="move3" aria-sort="none"><button type="button" data-move="3">1d</button></th>
+            <th class="num" data-key="move4" aria-sort="none"><button type="button" data-move="4">7d</button></th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
@@ -208,35 +177,8 @@
       <div class="empty hidden" id="empty">No assets match.</div>
       <div class="foot" id="foot"></div>
     </div>
-    </div>
-
-    <div id="carry-view" class="hidden">
-      <div class="view-note muted" id="carry-note"></div>
-      <div class="stats" id="carry-stats"></div>
-      <div class="panel">
-        <table>
-          <thead><tr id="carry-head">
-            <th data-ckey="name"><button type="button">Asset</button></th>
-            <th class="num" data-ckey="aprNow"><button type="button" title="Current hourly rate × 8,760">APR now</button></th>
-            <th class="num" data-ckey="apr24h"><button type="button">24h</button></th>
-            <th class="num" data-ckey="apr7d"><button type="button">7d</button></th>
-            <th class="num" data-ckey="apr30d"><button type="button">30d</button></th>
-            <th class="num" data-ckey="aprAll"><button type="button" title="Average since the perp listed">All</button></th>
-            <th class="num" data-ckey="positive30d"><button type="button" title="Share of the last 30 days' hours where longs paid shorts">Longs paid</button></th>
-            <th class="num" data-ckey="premiumNow"><button type="button" title="Mark price vs the exchange's index price">Premium</button></th>
-            <th class="num" data-ckey="premium24h"><button type="button">Prem. 24h</button></th>
-            <th class="num" data-ckey="premiumMax7d"><button type="button" title="Largest gap from the index in the last 7 days">Max gap 7d</button></th>
-            <th class="num" data-ckey="oi"><button type="button">Open interest</button></th>
-            <th class="num" data-ckey="ls"><button type="button" title="Accounts long vs short">Long : short</button></th>
-          </tr></thead>
-          <tbody id="carry-rows"></tbody>
-        </table>
-        <div class="empty hidden" id="carry-empty"></div>
-      </div>
-    </div>
 
   </main>
   <script src="perps.js"></script>
-  <script src="carry.js"></script>
 </body>
 </html>

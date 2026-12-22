@@ -52,7 +52,7 @@ Zones are recomputed from the stored bars on every request, so changing `-lookba
 | `feed.html` | Latest insider trades across the market, served from a daily-refreshed 30-day dataset saved in SQLite. |
 | `steady.html` | Steady climbers: stocks with a smooth two-year uptrend and shallow drawdowns, with a toggle to filter to the steadiest. |
 | `japan.html` | Japanese and US portfolio-investment flows by region and country, from BoJ and Treasury TIC data. |
-| `perps.html` | RSI long/short signals in two tabs. **Polymarket perps** shows every perp on 4h candles. **Your stocks** shows your other tracked stocks on daily bars. Each row has RSI, its moving average, the gap between them, recent moves and a recommendation. Click a row for a price and RSI chart; star assets to filter them. |
+| `perps.html` | RSI and price changes in two tabs. **Polymarket perps** shows every perp on 4h candles. **Your stocks** shows your other tracked stocks on daily bars. Each row has RSI, its moving average, the gap between them, and recent price changes. Click a row for a price and RSI chart; star assets to filter them. |
 
 Clicking a ticker on any page opens the list view scrolled to that stock, with its row highlighted. If the stock is not tracked yet, the list view offers to add it. On the list view itself, a ticker opens its chart. Crypto perps open as their Yahoo pair, such as `BTC-USD`.
 
@@ -66,22 +66,15 @@ Every tracked stock gets three short-selling readings, on the screener and in a 
 
 A **Trapped shorts** signal fires on a day when short volume spikes `-short-spike-pts` above its average on at least 1.5x the 20-day average volume, yet the stock closes up: heavy shorting failed to push it down. It shows as a badge on the screener and as arrows on the chart pane.
 
-## Perps RSI signals
+## Perps
 
-The perps watcher loads 4h candles for every Polymarket perp every `-perps-refresh` (10 minutes), computes RSI (`-perps-rsi-period`, 14) and a simple moving average of RSI (`-perps-rsi-ma`, 14), and labels each asset:
+The perps watcher loads 4h candles for every Polymarket perp every `-perps-refresh` (10 minutes), computes RSI (`-perps-rsi-period`, 14) and a simple moving average of RSI (`-perps-rsi-ma`, 14). The latest value includes the forming candle at the current mark price. RSI at `-perps-rsi-low` (17) or lower is coloured as oversold, and at `-perps-rsi-high` (83) or higher as overbought.
 
-| Signal | Rule |
-| --- | --- |
-| **LONG** | RSI touched `-perps-rsi-low` (17) or lower within the last `-perps-window` candles (6 = 24h), and RSI is now rising and turning up against its MA. |
-| **SHORT** | RSI touched `-perps-rsi-high` (83) or higher within the window, and RSI is now falling and rolling over against its MA. |
-| Oversold / Overbought, wait for turn | RSI is at the extreme but still moving with the trend. |
-| Neutral | None of the above. |
+The **1h, 4h, 12h, 1d and 7d** columns compare the current mark price with the price that long ago, read from a week of 15-minute candles kept in memory. A perp listed more recently shows a dash.
 
-The signal column uses closed candles only; the Live column includes the forming candle at the current mark price. By default it watches BTC, ETH and XRP plus every stock (`equity`) perp. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,index` (empty for none), or turn it off with `-perps=false`.
+By default it watches BTC, ETH and XRP plus every stock (`equity`) perp. Change the symbols with `-perps-symbols BTC,ETH,SOL`, the categories watched in full with `-perps-categories equity,index` (empty for none), or turn it off with `-perps=false`.
 
-The **Funding** tab tracks the carry side of every perp. Each 10-minute refresh records the mark price, Polymarket's index price for the real asset, the funding rate, open interest and long/short account counts in `perp_ticks`. A background sync downloads each perp's hourly funding history back to its listing into `perp_funding` (slowly, to stay under the API's rate limit; the first full backfill takes about 40 minutes), then keeps it current. The tab shows funding as an APR (hourly rate × 8,760) now and averaged over 24h, 7d, 30d and since listing, the share of the last 30 days' hours where longs paid, the premium of the perp over its index now and over 24h, the largest gap in the last 7 days, and open interest. Funding history starts at listing; premium history starts when the tracker first ran.
-
-The **Your stocks** tab applies the same rules to every tracked stock that is not a Polymarket stock or index perp, using the daily bars the dashboard already downloads, so it adds no fetching. Stocks in the bottom of their demand zone get a **Deep demand** tag; "Signals only" keeps those too. Today's bar counts as closed once the session is over. A stock that is listed on Polymarket appears only on the perps tab. `-stocks-rsi-window` (3 trading days) sets how far back an RSI extreme still counts; the levels and lengths follow the `-perps-rsi-*` flags.
+The **Your stocks** tab shows the same RSI readings for every tracked stock that is not a Polymarket stock or index perp, using the daily bars the dashboard already downloads, so it adds no fetching. Stocks in the bottom of their demand zone get a **Deep demand** tag. A stock that is listed on Polymarket appears only on the perps tab. The levels and lengths follow the `-perps-rsi-*` flags.
 
 ## Data sources
 
@@ -93,7 +86,7 @@ The **Your stocks** tab applies the same rules to every tracked stock that is no
 | Daily short sale volume | FINRA Reg SHO daily files |
 | Japan balance-of-payments portfolio flows | Bank of Japan |
 | US cross-border securities holdings | US Treasury TIC |
-| Perpetual futures prices and 4h candles | Polymarket perps public API |
+| Perpetual futures prices and candles | Polymarket perps public API |
 
 All of it is public data fetched at a polite pace (`-fetch-pacing`, one second by default) and cached locally.
 

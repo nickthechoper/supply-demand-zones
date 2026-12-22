@@ -16,6 +16,9 @@ const (
 	baseURL     = "https://api.perpetuals.polymarket.com/v1/info"
 	Interval    = 4 * time.Hour
 	intervalArg = "4h"
+
+	fineInterval    = 15 * time.Minute
+	fineIntervalArg = "15m"
 )
 
 type Instrument struct {
@@ -37,19 +40,9 @@ func (i Instrument) Name() string {
 }
 
 type Ticker struct {
-	ID           int    `json:"instrument_id"`
-	MarkPrice    string `json:"mark_price"`
-	LastPrice    string `json:"last_price"`
-	IndexPrice   string `json:"index_price"`
-	FundingRate  string `json:"funding_rate"`
-	OpenInterest string `json:"open_interest"`
-	LongCount    int    `json:"long_count"`
-	ShortCount   int    `json:"short_count"`
-}
-
-type FundingRate struct {
-	Time time.Time
-	Rate float64
+	ID        int    `json:"instrument_id"`
+	MarkPrice string `json:"mark_price"`
+	LastPrice string `json:"last_price"`
 }
 
 type Candle struct {
@@ -115,41 +108,22 @@ func (c *Client) Tickers(ctx context.Context) (map[int]Ticker, error) {
 
 const maxCandlePages = 50
 
-func (c *Client) FundingBefore(ctx context.Context, id int, end time.Time) ([]FundingRate, bool, error) {
-	q := url.Values{
-		"instrument_id":   {strconv.Itoa(id)},
-		"start_timestamp": {"0"},
-		"end_timestamp":   {strconv.FormatInt(end.UnixMilli(), 10)},
-	}
-	var resp struct {
-		Data []struct {
-			Rate string `json:"funding_rate"`
-			Time int64  `json:"timestamp"`
-		} `json:"data"`
-		More bool `json:"more"`
-	}
-	if err := c.get(ctx, "/funding", q, &resp); err != nil {
-		return nil, false, err
-	}
-	out := make([]FundingRate, 0, len(resp.Data))
-	for _, d := range resp.Data {
-		v, err := strconv.ParseFloat(d.Rate, 64)
-		if err != nil {
-			return nil, false, fmt.Errorf("funding rate: %w", err)
-		}
-		out = append(out, FundingRate{Time: time.UnixMilli(d.Time).UTC(), Rate: v})
-	}
-	return out, resp.More, nil
-}
-
 func (c *Client) Candles(ctx context.Context, id int, since time.Time) ([]Candle, error) {
 	return c.CandlesBetween(ctx, id, since, time.Time{})
 }
 
+func (c *Client) FineCandles(ctx context.Context, id int, since time.Time) ([]Candle, error) {
+	return c.candles(ctx, id, fineIntervalArg, since, time.Time{})
+}
+
 func (c *Client) CandlesBetween(ctx context.Context, id int, since, until time.Time) ([]Candle, error) {
+	return c.candles(ctx, id, intervalArg, since, until)
+}
+
+func (c *Client) candles(ctx context.Context, id int, interval string, since, until time.Time) ([]Candle, error) {
 	var out []Candle
 	for range maxCandlePages {
-		page, more, err := c.candlePage(ctx, id, since)
+		page, more, err := c.candlePage(ctx, id, interval, since)
 		if err != nil {
 			return out, err
 		}
@@ -166,10 +140,10 @@ func (c *Client) CandlesBetween(ctx context.Context, id int, since, until time.T
 	return out, nil
 }
 
-func (c *Client) candlePage(ctx context.Context, id int, since time.Time) ([]Candle, bool, error) {
+func (c *Client) candlePage(ctx context.Context, id int, interval string, since time.Time) ([]Candle, bool, error) {
 	q := url.Values{
 		"instrument_id":   {strconv.Itoa(id)},
-		"interval":        {intervalArg},
+		"interval":        {interval},
 		"start_timestamp": {strconv.FormatInt(since.UnixMilli(), 10)},
 	}
 	var resp struct {

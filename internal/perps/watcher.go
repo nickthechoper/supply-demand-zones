@@ -15,20 +15,17 @@ import (
 
 type Asset struct {
 	Instrument
-	Price        float64
-	IndexPrice   float64
-	FundingRate  float64
-	OpenInterest float64
-	Longs        int
-	Shorts       int
-	Candles      []Candle
-	Closed       rsi.Signal
-	Live         rsi.Signal
-	RSI          []float64
-	RSIMA        []float64
-	LastClosed   time.Time
-	Err          string
+	Price   float64
+	Candles []Candle
+	Fine    []Candle
+	Moves   []float64
+	Series  rsi.Series
+	Err     string
 }
+
+var MoveWindows = []time.Duration{time.Hour, 4 * time.Hour, 12 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}
+
+const fineHistory = 7*24*time.Hour + time.Hour
 
 type Snapshot struct {
 	Assets    []Asset
@@ -137,10 +134,6 @@ func (w *Watcher) refresh(ctx context.Context) {
 		a := Asset{Instrument: in}
 		if t, ok := tickers[in.ID]; ok {
 			a.Price = parse(t.MarkPrice)
-			a.IndexPrice = parse(t.IndexPrice)
-			a.FundingRate = parse(t.FundingRate)
-			a.OpenInterest = parse(t.OpenInterest)
-			a.Longs, a.Shorts = t.LongCount, t.ShortCount
 		}
 		cached := prev[in.ID].Candles
 		cold := len(cached) == 0
@@ -168,6 +161,7 @@ func (w *Watcher) refresh(ctx context.Context) {
 		if err == nil && len(candles) == 0 {
 			err = errNoCandles
 		}
+		a.Fine = w.fineCandles(ctx, in, prev[in.ID].Fine, now)
 		if ctx.Err() != nil {
 			return
 		}
@@ -206,18 +200,6 @@ func (w *Watcher) refresh(ctx context.Context) {
 		}
 	}
 
-	if ts, ok := w.cfg.Store.(TickStore); ok && len(tickers) > 0 {
-		var ticks []Tick
-		for _, a := range assets {
-			if _, live := tickers[a.ID]; live && a.Price > 0 {
-				ticks = append(ticks, Tick{ID: a.ID, Time: now, Mark: a.Price, Index: a.IndexPrice, Funding: a.FundingRate, OpenInterest: a.OpenInterest, Longs: a.Longs, Shorts: a.Shorts})
-			}
-		}
-		if err := ts.SavePerpTicks(ticks); err != nil {
-			log.Printf("perps: saving ticks: %v", err)
-		}
-	}
-
 	snap := Snapshot{Assets: assets, UpdatedAt: now, Params: w.cfg.Params}
 	w.mu.Lock()
 	w.snap = snap
@@ -225,6 +207,19 @@ func (w *Watcher) refresh(ctx context.Context) {
 	if w.cfg.OnUpdate != nil {
 		w.cfg.OnUpdate(snap)
 	}
+}
+
+func (w *Watcher) fineCandles(ctx context.Context, in Instrument, cached []Candle, now time.Time) []Candle {
+	since := now.Add(-fineHistory)
+	from := since
+	if n := len(cached); n > 0 && cached[n-1].Time.After(since) {
+		from = cached[n-1].Time
+	}
+	fetched, err := w.cfg.Client.FineCandles(ctx, in.ID, from)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("perps: 15m candles for %s: %v", in.Name(), err)
+	}
+	return mergeCandles(since, cached, fetched)
 }
 
 var errNoCandles = errors.New("no candles returned")
@@ -248,26 +243,48 @@ func mergeCandles(since time.Time, lists ...[]Candle) []Candle {
 
 func Evaluate(a Asset, candles []Candle, p rsi.Params, now time.Time) Asset {
 	a.Candles = candles
-	closedCount := len(candles)
-	for closedCount > 0 && candles[closedCount-1].Time.Add(Interval).After(now) {
-		closedCount--
-	}
 	closes := make([]float64, len(candles))
 	for i, c := range candles {
 		closes[i] = c.Close
 	}
-	if closedCount < len(closes) && a.Price > 0 {
+	if n := len(candles); n > 0 && a.Price > 0 && candles[n-1].Time.Add(Interval).After(now) {
 		closes[len(closes)-1] = a.Price
 	}
-	if closedCount > 0 {
-		a.LastClosed = candles[closedCount-1].Time
-	}
-	series := rsi.EvaluateSeries(closes, closedCount, p)
-	a.Closed, a.Live, a.RSI, a.RSIMA = series.Closed, series.Live, series.RSI, series.RSIMA
+	a.Series = rsi.EvaluateSeries(closes, p)
 	if a.Price == 0 && len(candles) > 0 {
 		a.Price = candles[len(candles)-1].Close
 	}
+	a.Moves = make([]float64, len(MoveWindows))
+	for i, window := range MoveWindows {
+		a.Moves[i] = change(a, window, now)
+	}
 	return a
+}
+
+func change(a Asset, window time.Duration, now time.Time) float64 {
+	at := now.Add(-window)
+	past := priceAt(a.Fine, fineInterval, at)
+	if past == 0 && window >= Interval {
+		past = priceAt(a.Candles, Interval, at)
+	}
+	if past == 0 || a.Price == 0 {
+		return math.NaN()
+	}
+	return (a.Price/past - 1) * 100
+}
+
+func priceAt(candles []Candle, interval time.Duration, at time.Time) float64 {
+	i, found := slices.BinarySearchFunc(candles, at, func(c Candle, t time.Time) int { return c.Time.Compare(t) })
+	if !found {
+		i--
+	}
+	if i < 0 {
+		return 0
+	}
+	if candles[i].Time.Add(interval).After(at) {
+		return candles[i].Open
+	}
+	return candles[i].Close
 }
 
 func Finite(v float64) *float64 {
