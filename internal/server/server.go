@@ -505,14 +505,7 @@ func (s *Server) handleScreener(w http.ResponseWriter, r *http.Request) {
 		result := s.zonesFromBars(bars)
 		last := bars[len(bars)-1]
 
-		zone := "none"
-		switch {
-		case result.SupplyReached && last.Close >= result.SupplyBtm && last.Close <= result.SupplyTop:
-			zone = "supply"
-		case result.DemandReached && last.Close >= result.DemandBtm && last.Close <= result.DemandTop:
-			zone = "demand"
-		}
-
+		zone := result.Label(last.Close)
 		zonePct := perps.Finite(zones.Position(result.Min, result.Max, last.Close))
 
 		deepDemand := zone == "demand" &&

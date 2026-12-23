@@ -47,6 +47,7 @@ type perpAssetDTO struct {
 	Candles  int            `json:"candles"`
 	Moves    []*float64     `json:"moves"`
 	Zones    []*float64     `json:"zones"`
+	Zone     string         `json:"zone"`
 	Setups   []string       `json:"setups,omitempty"`
 	History  []perpPointDTO `json:"history,omitempty"`
 	Error    string         `json:"error,omitempty"`
@@ -156,6 +157,7 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 			Error:    a.Err,
 		}
 		dto.Moves, dto.Zones = finiteAll(a.Moves), finiteAll(a.Zones)
+		dto.Zone = s.perpZone(a)
 		if detail != "" {
 			bars := make([]ohlc, len(a.Candles))
 			for i, c := range a.Candles {
@@ -171,6 +173,15 @@ func (s *Server) handlePerps(w http.ResponseWriter, r *http.Request) {
 		resp.Assets = append(resp.Assets, dto)
 	}
 	writeJSON(w, "/api/perps", resp)
+}
+
+func (s *Server) perpZone(a perps.Asset) string {
+	daily := a.DailyBars()
+	bars := make([]yahoo.Bar, len(daily))
+	for i, c := range daily {
+		bars[i] = yahoo.Bar(c)
+	}
+	return s.zonesFromBars(bars).Label(a.Price)
 }
 
 func (s *Server) perpNames() map[string]bool {
@@ -214,7 +225,9 @@ func (s *Server) stockAsset(symbol, name string, full bool) (perpAssetDTO, error
 	if len(bars) > 0 {
 		dto.Price = bars[len(bars)-1].Close
 	}
-	dto.Setups = s.stockSetups(s.zonesFromBars(all), dto.Price)
+	volumeZones := s.zonesFromBars(all)
+	dto.Zone = volumeZones.Label(dto.Price)
+	dto.Setups = s.stockSetups(volumeZones, dto.Price)
 	if full {
 		series := rsi.EvaluateSeries(closes[len(closes)-len(bars):], s.config.StockRSI)
 		points := make([]ohlc, len(bars))

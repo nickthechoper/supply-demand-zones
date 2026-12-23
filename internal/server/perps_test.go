@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"supplydemand/internal/perps"
 	"supplydemand/internal/yahoo"
 )
 
@@ -25,5 +26,22 @@ func TestStockZoneUsesOnlyItsWindow(t *testing.T) {
 	}
 	if got := stockZone(bars, 3); !math.IsNaN(got) {
 		t.Errorf("zone without enough history = %v, want none", got)
+	}
+}
+
+func TestPerpZoneUsesDailyVolume(t *testing.T) {
+	s := &Server{config: Config{Lookback: 500, ThresholdPct: 10, Resolution: 50}}
+	daily := []perps.Candle{
+		{High: 110, Low: 100, Close: 105, Volume: 100},
+		{High: 200, Low: 190, Close: 195, Volume: 100},
+		{High: 160, Low: 140, Close: 150, Volume: 100},
+	}
+	for price, want := range map[float64]string{199: "supply", 150: "none", 400: "none"} {
+		if got := s.perpZone(perps.Asset{Price: price, Daily: daily}); got != want {
+			t.Errorf("zone at %v = %q, want %q", price, got, want)
+		}
+	}
+	if got := s.perpZone(perps.Asset{Price: 150}); got != "none" {
+		t.Errorf("zone without daily bars = %q, want none", got)
 	}
 }
