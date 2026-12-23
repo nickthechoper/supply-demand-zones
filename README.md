@@ -37,7 +37,9 @@ Zones are then read off the profile using `-threshold` (10% by default):
 | **Demand** | Bottom of the range | Walk up from the lowest price in the same way. The zone runs from the range low to the top of that bin. |
 | **Equilibrium** | Middle of the range | The midpoint between range high and low, shown when both zones exist. |
 
-Supply is where sellers have historically unloaded near the highs, and demand is where buyers have stepped in near the lows. A stock whose last close lands inside the demand zone is labelled `demand`, and one inside the supply zone is labelled `supply`.
+Supply is where sellers have historically unloaded near the highs, and demand is where buyers have stepped in near the lows. A stock whose last close lands inside the demand zone is labelled `demand`, and one inside the supply zone is labelled `supply`. The screener and both tabs of the perps page show this as a **Supply** or **Demand** tag. It is separate from the zone percentage, which only says where the price sits between the low and the high and does not use volume.
+
+Polymarket perps are tagged by comparing the mark price with zones built from Yahoo daily bars for the same ticker. A perp without matching Yahoo history, such as a private company, gets no tag.
 
 **Deep demand** is the strongest signal: the price is in the bottom `-alert-depth` fraction of the demand zone (5% by default), close to the range low where past buyers were most active. The screener flags it, and the perps page tags it **Deep demand**.
 

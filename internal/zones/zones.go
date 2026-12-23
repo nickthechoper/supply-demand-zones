@@ -105,6 +105,18 @@ func Compute(bars []Bar, params Params) Result {
 	return res
 }
 
+func (r Result) Label(price float64) string {
+	switch {
+	case price <= 0:
+		return "none"
+	case r.SupplyReached && price >= r.SupplyBtm:
+		return "supply"
+	case r.DemandReached && price <= r.DemandTop:
+		return "demand"
+	}
+	return "none"
+}
+
 func Position(low, high, price float64) float64 {
 	if high <= low || price <= 0 {
 		return math.NaN()

@@ -314,6 +314,13 @@ func readWindow(a Asset, window time.Duration, now time.Time) (move, zone float6
 	return (a.Price/past - 1) * 100, zones.Position(low, high, a.Price)
 }
 
+func (a Asset) DailyBars() []Candle {
+	if !sameAsset(a) {
+		return nil
+	}
+	return a.Daily
+}
+
 func sameAsset(a Asset) bool {
 	n := len(a.Daily)
 	return n > 0 && a.Price > 0 && math.Abs(a.Daily[n-1].Close/a.Price-1) <= dailyMaxDrift

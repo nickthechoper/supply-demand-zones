@@ -50,7 +50,14 @@ function fmtNetUsd(n) {
 function zonePill(row) {
   const label = row.zonePct === undefined || row.zonePct === null ? '—' : `${Number(row.zonePct.toFixed(1))}%`;
   const side = row.zonePct === undefined || row.zonePct === null ? 'none' : row.zonePct < 50 ? 'demand' : 'supply';
-  return `<span class="zone-pill ${side}">${label}</span>`;
+  return `<span class="zone-pill ${side}">${label}</span>${zoneTag(row.zone)}`;
+}
+
+const ZONE_TAGS = { supply: 'Supply', demand: 'Demand' };
+
+function zoneTag(zone) {
+  if (!ZONE_TAGS[zone]) return '';
+  return ` <span class="zone-tag ${zone}" title="Price is inside the volume-based ${zone} zone">${ZONE_TAGS[zone]}</span>`;
 }
 
 function signedPct(n) {

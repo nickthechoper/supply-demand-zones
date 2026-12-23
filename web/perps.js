@@ -83,6 +83,13 @@ function windowCell(move, zone, label) {
   return `<td class="num">${zonePill(zone, label)}<span class="move ${move >= 0 ? 'pos' : 'neg'}">${fmt(move, 2, true)}%</span></td>`;
 }
 
+const ZONE_TAGS = { supply: 'Supply', demand: 'Demand' };
+
+function zoneTag(zone) {
+  if (!ZONE_TAGS[zone]) return '';
+  return `<span class="zone-tag ${zone}" title="Price is inside the volume-based ${zone} zone">${ZONE_TAGS[zone]}</span>`;
+}
+
 const SETUPS = {
   'deep-demand': ['Deep demand', 'Closed in the bottom of its volume demand zone.'],
 };
@@ -136,7 +143,7 @@ function render() {
 
   rowsEl.innerHTML = shown.map(a => {
     const row = `<tr class="row" data-name="${escapeHtml(a.name)}">
-      <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${tickerLink(a)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : CATEGORY_LABELS[a.category] || a.category)}</span>${setupChips(a)}${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
+      <td><button class="star" type="button" aria-label="Star ${escapeHtml(a.name)}" aria-pressed="${starred.has(a.name)}">★</button><b>${tickerLink(a)}</b> <span class="muted">${escapeHtml(tab === 'stocks' ? truncate(a.title, 28) : CATEGORY_LABELS[a.category] || a.category)}</span>${zoneTag(a.zone)}${setupChips(a)}${a.error ? ' <span class="warn" title="' + escapeHtml(a.error) + '">⚠</span>' : ''}</td>
       <td class="num">${fmtPrice(a.price)}</td>
       ${moveLabels.map((label, i) => windowCell(a.moves?.[i], a.zones?.[i], label)).join('')}
     </tr>`;
@@ -394,7 +401,7 @@ function footText() {
   const source = tab === 'stocks'
     ? `Daily closes already downloaded from Yahoo for your tracked stocks; nothing extra is fetched.${data.excluded?.length ? ` ${data.excluded.length} stocks that trade as Polymarket perps (${data.excluded.join(', ')}) are only on the perps tab.` : ''}`
     : 'Changes compare the Polymarket mark price with its price that long ago. Dates before Polymarket listed the asset use daily closes from Yahoo; a dash means there is no price that far back.';
-  return `Updated ${when}. ${source} The large number is the zone: where the price sits between that period’s low (0%) and high (100%). The price change over the period is below it. Click a row for its chart. Not financial advice.`;
+  return `Updated ${when}. ${source} The large number is the zone: where the price sits between that period’s low (0%) and high (100%). The price change over the period is below it. A Supply or Demand tag means the price is inside the zone built from daily trading volume. Click a row for its chart. Not financial advice.`;
 }
 
 async function refresh() {
