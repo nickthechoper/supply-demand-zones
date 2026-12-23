@@ -8,12 +8,6 @@ type Bar struct {
 	Volume float64
 }
 
-type ProfileBin struct {
-	Low    float64
-	High   float64
-	Volume float64
-}
-
 type Params struct {
 	ThresholdPct float64
 	Resolution   int
@@ -34,8 +28,6 @@ type Result struct {
 	DemandAvg     float64
 
 	EquilibriumAvg float64
-
-	Profile []ProfileBin
 }
 
 func Compute(bars []Bar, params Params) Result {
@@ -62,40 +54,40 @@ func Compute(bars []Bar, params Params) Result {
 		return res
 	}
 
-	r := (max - min) / float64(params.Resolution)
+	step := (max - min) / float64(params.Resolution)
+	counted := bars[1:]
+	supplyLevel, supplyPrev := max, max
+	demandLevel, demandPrev := min, min
+	var supplyVolume, demandVolume float64
+	for range params.Resolution {
+		supplyLevel -= step
+		demandLevel += step
 
-	profile := make([]ProfileBin, params.Resolution)
-	for j := 0; j < params.Resolution; j++ {
-		lo := min + float64(j)*r
-		hi := lo + r
-		profile[j] = ProfileBin{Low: lo, High: hi, Volume: binVolume(bars, lo, hi)}
-	}
-	res.Profile = profile
+		for _, b := range counted {
+			if !res.SupplyReached && above(b.High, supplyLevel) && above(supplyPrev, b.High) {
+				supplyVolume += b.Volume
+			}
+			if !res.DemandReached && above(demandLevel, b.Low) && above(b.Low, demandPrev) {
+				demandVolume += b.Volume
+			}
+		}
 
-	var supplyCum float64
-	for j := params.Resolution - 1; j >= 0; j-- {
-		bin := profile[j]
-		supplyCum += bin.Volume
-		if supplyCum/totalVolume*100 > params.ThresholdPct {
+		if !res.SupplyReached && above(supplyVolume/totalVolume*100, params.ThresholdPct) {
 			res.SupplyReached = true
 			res.SupplyTop = max
-			res.SupplyBtm = bin.Low
-			res.SupplyAvg = (max + bin.Low) / 2
-			break
+			res.SupplyBtm = supplyLevel
+			res.SupplyAvg = (max + supplyLevel) / 2
 		}
-	}
-
-	var demandCum float64
-	for j := 0; j < params.Resolution; j++ {
-		bin := profile[j]
-		demandCum += bin.Volume
-		if demandCum/totalVolume*100 > params.ThresholdPct {
+		if !res.DemandReached && above(demandVolume/totalVolume*100, params.ThresholdPct) {
 			res.DemandReached = true
 			res.DemandBtm = min
-			res.DemandTop = bin.High
-			res.DemandAvg = (min + bin.High) / 2
+			res.DemandTop = demandLevel
+			res.DemandAvg = (min + demandLevel) / 2
+		}
+		if res.SupplyReached && res.DemandReached {
 			break
 		}
+		supplyPrev, demandPrev = supplyLevel, demandLevel
 	}
 
 	if res.SupplyReached && res.DemandReached {
@@ -124,20 +116,6 @@ func Position(low, high, price float64) float64 {
 	return min(max((price-low)/(high-low)*100, 0), 100)
 }
 
-func binVolume(bars []Bar, lo, hi float64) float64 {
-	var total float64
-	for _, b := range bars {
-		barRange := b.High - b.Low
-		if barRange <= 0 {
-			if b.High >= lo && b.High <= hi {
-				total += b.Volume
-			}
-			continue
-		}
-		overlap := math.Min(b.High, hi) - math.Max(b.Low, lo)
-		if overlap > 0 {
-			total += b.Volume * (overlap / barRange)
-		}
-	}
-	return total
+func above(a, b float64) bool {
+	return math.Round(a*1e9) > math.Round(b*1e9)
 }

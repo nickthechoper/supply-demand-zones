@@ -34,7 +34,8 @@ func TestPerpZoneUsesDailyVolume(t *testing.T) {
 	daily := []perps.Candle{
 		{High: 110, Low: 100, Close: 105, Volume: 100},
 		{High: 200, Low: 190, Close: 195, Volume: 100},
-		{High: 160, Low: 140, Close: 150, Volume: 100},
+		{High: 199, Low: 185, Close: 190, Volume: 100},
+		{High: 161, Low: 125, Close: 150, Volume: 100},
 	}
 	for price, want := range map[float64]string{199: "supply", 150: "none", 400: "none"} {
 		if got := s.perpZone(perps.Asset{Price: price, Daily: daily}); got != want {
