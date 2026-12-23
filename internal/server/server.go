@@ -57,12 +57,6 @@ type barDTO struct {
 	Volume float64 `json:"volume"`
 }
 
-type profileBinDTO struct {
-	Low    float64 `json:"low"`
-	High   float64 `json:"high"`
-	Volume float64 `json:"volume"`
-}
-
 type zonesDTO struct {
 	Max float64 `json:"max"`
 	Min float64 `json:"min"`
@@ -76,8 +70,6 @@ type zonesDTO struct {
 	DemandBtm     float64 `json:"demandBtm"`
 
 	EquilibriumAvg float64 `json:"equilibriumAvg"`
-
-	Profile []profileBinDTO `json:"profile"`
 }
 
 type fundamentalsDTO struct {
@@ -241,11 +233,6 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 
 	result := s.zonesFromBars(bars)
 
-	profileDTOs := make([]profileBinDTO, len(result.Profile))
-	for i, p := range result.Profile {
-		profileDTOs[i] = profileBinDTO{Low: p.Low, High: p.High, Volume: p.Volume}
-	}
-
 	fundamentals, _, _, err := s.store.Fundamentals(symbol)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -275,7 +262,6 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 			DemandTop:      result.DemandTop,
 			DemandBtm:      result.DemandBtm,
 			EquilibriumAvg: result.EquilibriumAvg,
-			Profile:        profileDTOs,
 		},
 	}
 

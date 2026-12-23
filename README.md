@@ -23,18 +23,18 @@ On Windows, `scripts/start-dashboard.ps1` rebuilds and launches the dashboard, w
 
 ## How the zones work
 
-For each symbol the dashboard takes the last `-lookback` daily bars (500 by default) and builds a **volume profile**:
+For each symbol the dashboard takes the last `-lookback` daily bars (500 by default) and splits their full high-to-low price range into `-resolution` equal levels (50 by default). It then counts volume the way the LuxAlgo Supply and Demand indicator does on a daily chart:
 
-1. The full high-to-low price range is split into `-resolution` equal price bins (50 by default).
-2. Each bar's volume is spread across the bins its high-low range overlaps, in proportion to the overlap.
-3. Each bin ends up with the volume traded at that price level.
+- For **supply**, a day's whole volume counts at the level that holds its **high**.
+- For **demand**, a day's whole volume counts at the level that holds its **low**.
+- A high or low exactly on the edge of a level is not counted, so the days that set the range high and low add nothing to their own zone. The oldest bar in the lookback counts only toward the range and the total volume.
 
-Zones are then read off the profile using `-threshold` (10% by default):
+Zones are where that count passes `-threshold` (10% by default) of all volume:
 
 | Zone | Where it sits | How it is found |
 | --- | --- | --- |
-| **Supply** | Top of the range | Walk down from the highest price, adding up volume until it passes 10% of all volume. The zone runs from that bin up to the range high. |
-| **Demand** | Bottom of the range | Walk up from the lowest price in the same way. The zone runs from the range low to the top of that bin. |
+| **Supply** | Top of the range | Walk down from the highest price, adding up the volume of days whose high is in each level, until it passes the threshold. The zone runs from that level up to the range high. |
+| **Demand** | Bottom of the range | Walk up from the lowest price in the same way, using each day's low. The zone runs from the range low to the top of that level. |
 | **Equilibrium** | Middle of the range | The midpoint between range high and low, shown when both zones exist. |
 
 Supply is where sellers have historically unloaded near the highs, and demand is where buyers have stepped in near the lows. A stock whose last close lands inside the demand zone is labelled `demand`, and one inside the supply zone is labelled `supply`. The screener and both tabs of the perps page show this as a **Supply** or **Demand** tag. It is separate from the zone percentage, which only says where the price sits between the low and the high and does not use volume.
